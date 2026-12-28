@@ -2,7 +2,7 @@
 
 Unofficial **Skyward v0.6.1+** port for **Xiaomi Pad 5 (`nabu`)** running **HyperOS 4 / Android 17** on **ACK 6.18.39**, maintained by **mytiantian001**.
 
-[Releases](https://github.com/mytiantian001/android_device_xiaomi_nabu_skyward/releases) · [GitHub](https://github.com/mytiantian001/) · [Coolapk](https://www.coolapk.com/u/4430874) · [Skyward upstream](https://github.com/kirklin/skyward)
+[Releases](https://github.com/mytiantian001/skyward-nabu/releases) · [GitHub](https://github.com/mytiantian001/) · [Coolapk](https://www.coolapk.com/u/4430874) · [Skyward upstream](https://github.com/kirklin/skyward)
 
 ## Device
 
@@ -64,8 +64,8 @@ fastboot reboot
 Requires Linux with Git, Python 3.11+, `zstd`, `cpio`, `patchelf`, `llvm-strip`, Rust **1.100.0** (`aarch64-linux-android`), **Android NDK r29**, and `cargo-ndk`.
 
 ```bash
-git clone https://github.com/mytiantian001/android_device_xiaomi_nabu_skyward.git
-cd android_device_xiaomi_nabu_skyward
+git clone https://github.com/mytiantian001/skyward-nabu.git
+cd skyward-nabu
 
 python3 bootstrap.py
 ./build.sh
