@@ -264,6 +264,15 @@ def main():
         mdep.write_text(
             "".join(l for l in mdep.read_text().splitlines(keepends=True) if "kheaders.ko" not in l)
         )
+    # Do NOT load hci_uart.ko in first-stage vendor_boot modules.load: WCN3990/WCN3991
+    # BT powers off after 2s HCI_AUTO_OFF and cannot power back on until reboot.
+    # Keep bluetooth/btbcm/btqca in modules.load; nabu-btbridge loads hci_uart.ko
+    # on demand right before binding HCI_CHANNEL_USER.
+    mload = vboot_rd / "lib/modules/modules.load"
+    if mload.is_file():
+        mload.write_text(
+            "".join(l for l in mload.read_text().splitlines(keepends=True) if l.strip() != "hci_uart.ko")
+        )
 
     # Remove a640_zap.mbn, boot-installer.zip, and dead TWRP-only bins/libs (keeps vendor_boot compact)
     zap = vboot_rd / "system/etc/firmware/qcom"
