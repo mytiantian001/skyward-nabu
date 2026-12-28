@@ -145,7 +145,14 @@ def rebuild_vendor_boot_v3(orig_vb: bytes, new_vr: bytes) -> bytes:
     dtb = orig_vb[old_dtb_off : old_dtb_off + dtb_size]
     hdr = bytearray(orig_vb[:hdr_pages])
     struct.pack_into("<I", hdr, 24, len(new_vr))
-    print(f"[vendor_boot] preserved dtb={dtb_size} bytes (hdr={header_size})")
+    # nabu/Qualcomm standard bootconfig: fstab.qcom + qcom/msmnile hardware glue
+    cmd = hdr[28 : 28 + 2048].split(b"\0", 1)[0].decode("ascii", "ignore")
+    cmd = cmd.replace("androidboot.hardware=android-desktop", "androidboot.hardware=qcom")
+    cmd = cmd.replace("androidboot.hardware.platform=android-desktop", "androidboot.hardware.platform=msmnile")
+    cmd_bytes = cmd.encode("ascii")
+    assert len(cmd_bytes) < 2048
+    hdr[28 : 28 + 2048] = cmd_bytes + b"\0" * (2048 - len(cmd_bytes))
+    print(f"[vendor_boot] preserved dtb={dtb_size} bytes (hdr={header_size}); hardware=qcom platform=msmnile")
     return bytes(hdr) + pad_to(new_vr, page_size) + pad_to(dtb, page_size)
 
 
@@ -158,6 +165,7 @@ def main():
     p.add_argument("--odm", type=Path, default=Path("hyperos4/work-main/odm"))
     p.add_argument("--wpa", type=Path, default=Path("hyperos4/skyward-nabu/work/wpa-build/wpa_supplicant"))
     p.add_argument("--qseecom-ko", type=Path, default=Path("/home/mytiantian/kernels/ack-6.18-nabu/out/drivers/misc/qseecom.ko"))
+    p.add_argument("--staging", type=Path, default=Path("/home/mytiantian/kernels/ack-6.18-nabu/out/staging"))
     p.add_argument("--system-ext", type=Path, default=Path("hyperos4/work-main/system_ext"))
     p.add_argument("--system", type=Path, default=Path("hyperos4/work-main/system/system"))
     p.add_argument("--source-root", type=Path, default=Path("hyperos4/skyward-nabu/out/nabu/source-root"))
@@ -230,6 +238,15 @@ def main():
         raise ValueError(f"Unknown vendor_ramdisk compression: {vr_raw[:4].hex()}")
     subprocess.run(["cpio", "-id", "--quiet"], input=vr_cpio, cwd=vboot_rd, check=True)
 
+    # nabu/Qualcomm standard first-stage fstab name
+    old_fs = vboot_rd / "first_stage_ramdisk/fstab.android-desktop"
+    new_fs = vboot_rd / "first_stage_ramdisk/fstab.qcom"
+    if old_fs.is_file():
+        if new_fs.exists():
+            new_fs.unlink()
+        old_fs.rename(new_fs)
+        print("[fstab] first_stage_ramdisk/fstab.android-desktop -> fstab.qcom")
+
     # 3. Merge skyward-pack's recovery rootfs into vboot_rd (keeping vendor_boot's first_stage_ramdisk/lib & boot_rd's init)
     skip_top = {"init", "init.real", "init.google", "kernelsu.ko", "gbos", "lib", "first_stage_ramdisk"}
     copy_tree_no_overwrite(packed_rd, vboot_rd, skip_top)
@@ -245,6 +262,58 @@ def main():
         shutil.copy2(args.usb_rc, dst_usb)
         dst_usb.chmod(0o644)
         print(f"[usb] updated {dst_usb.name}")
+    qcom_rc_src = args.usb_rc.parent / "init.recovery.qcom.rc"
+    if qcom_rc_src.is_file():
+        dst_qcom = vboot_rd / "init.recovery.qcom.rc"
+        shutil.copy2(qcom_rc_src, dst_qcom)
+        dst_qcom.chmod(0o644)
+        print(f"[recovery] updated {dst_qcom.name}")
+    old_ad_rc = vboot_rd / "init.recovery.android-desktop.rc"
+    if old_ad_rc.exists() or old_ad_rc.is_symlink():
+        old_ad_rc.unlink()
+        print(f"[recovery] removed legacy {old_ad_rc.name}")
+
+    # Fastbootd asks hwservicemanager for android.hardware.boot@1.0::IBootControl.
+    # The base ramdisk ships the QTI impl (1.1) under /vendor/lib64/hw, which is
+    # hidden once Skyward mounts the slot's real vendor partition, and its 1.2
+    # service rejects a 1.1 implementation. Keep the impl visible under /system
+    # and lazily start the matching 1.1 service instead.
+    hw_src = vboot_rd / "vendor/lib64/hw"
+    hw_dst = vboot_rd / "system/lib64/hw"
+    hw_dst.mkdir(parents=True, exist_ok=True)
+    for name in ("android.hardware.boot@1.0-impl-1.1-qti.so", "bootctrl.msmnile.so"):
+        src = hw_src / name
+        if not src.is_file():
+            raise FileNotFoundError(f"Missing boot HAL library: {src}")
+        shutil.copy2(src, hw_dst / name)
+        (hw_dst / name).chmod(0o644)
+    for link_dir in (hw_dst, hw_src):
+        old_link = link_dir / "bootctrl.android-desktop.so"
+        if old_link.exists() or old_link.is_symlink():
+            old_link.unlink()
+        for name in ("bootctrl.default.so", "bootctrl.qcom.so"):
+            link = link_dir / name
+            if link.exists() or link.is_symlink():
+                link.unlink()
+            os.symlink("bootctrl.msmnile.so", link)
+    init_dir = vboot_rd / "system/etc/init"
+    boot11 = init_dir / "android.hardware.boot@1.1-service.rc"
+    boot11.write_text(
+        "service boot-hal-1-1 /system/bin/android.hardware.boot@1.1-service\n"
+        "    interface android.hardware.boot@1.0::IBootControl default\n"
+        "    interface android.hardware.boot@1.1::IBootControl default\n"
+        "    interface android.hardware.boot@1.2::IBootControl default\n"
+        "    user root\n"
+        "    group root\n"
+        "    setenv LD_LIBRARY_PATH /system/lib64:/vendor/lib64:/vendor/lib:/system/lib:/sbin\n"
+        "    disabled\n"
+        "    seclabel u:r:recovery:s0\n"
+    )
+    boot11.chmod(0o644)
+    boot12 = init_dir / "android.hardware.boot@1.2-service.rc"
+    boot12.write_text("# nabu ships only the QTI boot HAL 1.1 impl; boot-hal-1-1 serves it.\n")
+    boot12.chmod(0o644)
+    print("[boot-hal] staged QTI boot HAL 1.1 impl in /system/lib64/hw and enabled lazy boot-hal-1-1")
 
     # Replace stale vendor_boot_618 qseecom.ko with the CE0 interconnect + PRNG AHB clock voting build
     if args.qseecom_ko.is_file() and (vboot_rd / "lib/modules/qseecom.ko").is_file():
@@ -253,6 +322,14 @@ def main():
         subprocess.run(["llvm-strip", "--strip-debug", str(dst_qsee)], check=True)
         dst_qsee.chmod(0o644)
         print(f"[qseecom] updated {dst_qsee.name} ({dst_qsee.stat().st_size} B, with CE0 ICC + PRNG AHB voting)")
+
+    # Normalize the recovery product identity (TWRP base props use twrp_nabu).
+    for prop_name in ("prop.default", "default.prop"):
+        prop_path = vboot_rd / prop_name
+        if prop_path.is_file():
+            prop_path.write_bytes(
+                prop_path.read_bytes().replace(b"twrp_nabu", b"skyward_nabu")
+            )
 
     # Drop optional kheaders.ko (~4.43 MiB compressed, not in modules.load) so Wi-Fi/modem firmware
     # can also live self-contained inside vendor_boot while staying well under ABL's 40 MiB limit.
@@ -273,6 +350,52 @@ def main():
         mload.write_text(
             "".join(l for l in mload.read_text().splitlines(keepends=True) if l.strip() != "hci_uart.ko")
         )
+
+    # Refresh the ramdisk modules from the same kernel build as the Image and
+    # super *_dlkm images, keeping the existing module set/dep metadata layout.
+    mods_dir = vboot_rd / "lib/modules"
+    staging_mods_root = args.staging / "lib/modules"
+    staging_dirs = [d for d in staging_mods_root.iterdir() if d.is_dir() and (d / "modules.dep").is_file()] if staging_mods_root.is_dir() else []
+    if not staging_dirs:
+        raise FileNotFoundError(f"Missing staging kernel modules under {staging_mods_root}")
+    staging_mods = staging_dirs[0]
+    ko_map = {}
+    for root, dirs, files in os.walk(staging_mods):
+        dirs[:] = [d for d in dirs if d != "build" and not (Path(root) / d).is_symlink()]
+        for name in files:
+            if name.endswith(".ko"):
+                ko_map[name] = Path(root) / name
+    present = {p.name for p in mods_dir.glob("*.ko")}
+    for name in sorted(present):
+        src = ko_map.get(name)
+        if src is None:
+            raise FileNotFoundError(f"Staging modules have no {name}")
+        dst = mods_dir / name
+        shutil.copy2(src, dst)
+        dst.chmod(0o644)
+    dep_map = {}
+    for line in (staging_mods / "modules.dep").read_text().splitlines():
+        if not line.strip() or ":" not in line:
+            continue
+        left, right = line.split(":", 1)
+        dep_map[os.path.basename(left.strip())] = [os.path.basename(x) for x in right.split()]
+    dep_lines = []
+    for name in sorted(present):
+        deps = [d for d in dep_map.get(name, []) if d in present]
+        suffix = "" if not deps else " " + " ".join(f"/lib/modules/{d}" for d in deps)
+        dep_lines.append(f"/lib/modules/{name}:{suffix}")
+    (mods_dir / "modules.dep").write_text("\n".join(dep_lines) + "\n")
+    (mods_dir / "modules.dep").chmod(0o644)
+    vendor_mods = vboot_rd / "vendor/lib/modules"
+    for name in ("nt36523_ts.ko", "spi-geni-qcom.ko"):
+        dst = vendor_mods / name
+        if dst.is_file():
+            src = ko_map.get(name)
+            if src is None:
+                raise FileNotFoundError(f"Staging modules have no {name}")
+            shutil.copy2(src, dst)
+            dst.chmod(0o644)
+    print(f"[modules] refreshed {len(present)} /lib/modules/*.ko + vendor touch/SPI modules from {staging_mods.name}")
 
     # Remove a640_zap.mbn, boot-installer.zip, and dead TWRP-only bins/libs (keeps vendor_boot compact)
     zap = vboot_rd / "system/etc/firmware/qcom"

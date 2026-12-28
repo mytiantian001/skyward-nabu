@@ -153,6 +153,7 @@ def prepare(entries, overlay):
     props = entries.get("prop.default", (None, b""))[1]
     if b"ro.product.system.device=nabu\n" not in props:
         raise ValueError("Base ramdisk does not identify nabu")
+    props = props.replace(b"twrp_nabu", b"skyward_nabu")
     # The base supplies Android init, its libraries, policy and utilities.
     # Skyward owns the recovery service, USB MTP and key-service startup.
     removed = ("twres", "res/images", "system/etc/terminfo", "system/etc/nano")
@@ -180,6 +181,9 @@ def prepare(entries, overlay):
     props = re.sub(rb"(?m)^ro\.skyward\.binder\.header=.*\n?", b"", props)
     props = props.rstrip(b"\n") + b"\nro.skyward.binder.header=SYST\n"
     add(entries, "prop.default", props)
+    if "default.prop" in entries:
+        add(entries, "default.prop",
+            entries["default.prop"][1].replace(b"twrp_nabu", b"skyward_nabu"))
     # Firmware remains visible after Skyward mounts the installed vendor.
     for name, (_, data) in list(entries.items()):
         if name.startswith("vendor/firmware/") and name.endswith(".bin"):

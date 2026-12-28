@@ -1,6 +1,15 @@
 on early-init
     setprop sys.usb.configfs 0
 
+service hwservicemanager /system/bin/hwservicemanager
+    user root
+    group root
+    setenv LD_LIBRARY_PATH /system/lib64
+    onrestart setprop hwservicemanager.ready false
+    disabled
+    oneshot
+    seclabel u:r:recovery:s0
+
 on init
     mkdir /config
     mount configfs none /config
@@ -58,6 +67,9 @@ on property:sys.usb.config=fastboot && property:sys.usb.configfs=1
     setprop sys.usb.ffs.ready 0
     rm /config/usb_gadget/g1/configs/b.1/f1
     rm /config/usb_gadget/g1/configs/b.1/f2
+    start hwservicemanager
+    start boot-hal-1-1
+    start health-hal-2-1
     start fastbootd
 
 on property:sys.usb.config=adb && property:sys.usb.ffs.ready=1 && property:sys.usb.configfs=1
