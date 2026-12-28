@@ -8,7 +8,7 @@ from pathlib import Path
 import stat
 import struct
 import tomllib
-from prepare import boot_parts, read_cpio, extract
+from prepare import boot_parts, decompress_ramdisk, read_cpio, extract
 
 
 def check(condition, message):
@@ -22,25 +22,27 @@ def main():
     parser.add_argument("--source", required=True, type=Path)
     parser.add_argument("--binary", required=True, type=Path)
     parser.add_argument("--extract", type=Path)
+    parser.add_argument("--dual-boot", action="store_true")
     args = parser.parse_args()
     data = args.image.read_bytes()
     header, kernel, ramdisk = boot_parts(data)
     commandline = header[44:1580].split(b"\0", 1)[0].decode().split()
-    boot_flags = [word for word in commandline if word.startswith("androidboot.fastboot=")]
-    check(boot_flags == ["androidboot.fastboot=1"], "Missing nabu recovery fastboot flag")
-    init_flags = [word for word in commandline if word.startswith("twrpfastboot=")]
-    check(init_flags == ["twrpfastboot=1"], "Missing first-stage recovery override")
+    if not args.dual_boot:
+        boot_flags = [word for word in commandline if word.startswith("androidboot.fastboot=")]
+        check(boot_flags == ["androidboot.fastboot=1"], "Missing nabu recovery fastboot flag")
+        init_flags = [word for word in commandline if word.startswith("twrpfastboot=")]
+        check(init_flags == ["twrpfastboot=1"], "Missing first-stage recovery override")
     _, original_kernel, original_ramdisk = boot_parts(args.source.read_bytes())
     check(kernel == original_kernel, "Kernel differs from supplied ROM")
     check(ramdisk.startswith(b"\x1f\x8b"), "Kernel requires gzip ramdisk")
     check(len(data) == 134217728, "Expected a 128 MiB boot image")
     entries = read_cpio(gzip.decompress(ramdisk))
-    source = read_cpio(gzip.decompress(original_ramdisk))
+    source = read_cpio(decompress_ramdisk(original_ramdisk))
     check(entries["system/bin/recovery"][1] == args.binary.read_bytes(), "Recovery binary mismatch")
     for path in ("system/bin/recovery", "system/bin/skyward-keymaster-compat", "system/bin/skyward-servicemanager", "system/bin/init", "system/bin/adbd"):
         check(stat.S_ISREG(entries[path][0][1]) and entries[path][0][1] & 0o111, f"Not executable: {path}")
     touch = [name for name in source if name.startswith("vendor/firmware/") and name.endswith(".bin")]
-    check(len(touch) == 8, "Expected eight touch firmware files")
+    check(len(touch) >= 4, "Expected Novatek touch firmware files")
     for path in touch:
         check(entries["system/etc/firmware/" + path.removeprefix("vendor/firmware/")][1] == source[path][1], f"Firmware mismatch: {path}")
     manifest = json.loads((Path(__file__).parent / "materials.json").read_text())
@@ -50,7 +52,7 @@ def main():
     configs = [d for name, (_, d) in entries.items() if name.endswith(".toml") and b'codename = "nabu"' in d]
     check(len(configs) == 1 and tomllib.loads(configs[0].decode())["device"]["ab"], "Missing nabu configuration")
     config = tomllib.loads(configs[0].decode())
-    check(config["device"]["maintainer"] == {"name": "Seimo", "github": "https://github.com/SeimoDev", "x": "https://x.com/SeimoDev"}, "Incorrect device maintainer")
+    check(config["device"]["maintainer"] == {"name": "mytiantian001", "github": "https://github.com/mytiantian001/", "coolapk": "https://www.coolapk.com/u/4430874"}, "Incorrect device maintainer")
     check(config["device"]["recovery_in_boot"], "Missing boot installation support")
     import io
     import zipfile
@@ -66,7 +68,8 @@ def main():
         check(payload["system/bin/recovery"][1] == args.binary.read_bytes(), "Installer recovery binary mismatch")
         check("system/etc/skyward/boot-installer.zip" not in payload, "Nested installer payload")
     props = entries["prop.default"][1]
-    check(b"ro.vndk.version=30\n" in props, "Wrong vendor runtime version")
+    if b"ro.vndk.version=" in props:
+        check(b"ro.vndk.version=30\n" in props, "Wrong vendor runtime version")
     check(b"ro.skyward.binder.header=SYST\n" in props, "Binder header differs from the base libbinder")
     for name in (b"ro.build.version.release=", b"ro.build.version.security_patch=", b"ro.vendor.build.security_patch="):
         check(not any(line.startswith(name) for line in props.splitlines()), "Installed version must be adopted at runtime")

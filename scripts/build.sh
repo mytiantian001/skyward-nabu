@@ -14,8 +14,16 @@ if [[ -x "$workspace_dir/.tools/cargo/bin/cargo" ]]; then
     export CARGO_HOME="$workspace_dir/.tools/cargo"
     export RUSTUP_HOME="$workspace_dir/.tools/rustup"
     export PATH="$CARGO_HOME/bin:$workspace_dir/.tools/local/usr/bin:$PATH"
+elif [[ -x "$HOME/.cargo/bin/cargo" ]]; then
+    export PATH="$HOME/.cargo/bin:$PATH"
 fi
-export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-"$workspace_dir/.tools/android-ndk-r29"}
+if [[ -z "${ANDROID_NDK_HOME:-}" ]]; then
+    if [[ -d "$HOME/android-ndk-r29" ]]; then
+        export ANDROID_NDK_HOME="$HOME/android-ndk-r29"
+    else
+        export ANDROID_NDK_HOME="$workspace_dir/.tools/android-ndk-r29"
+    fi
+fi
 host_target=${SKYWARD_HOST_TARGET:-/tmp/skyward-nabu-target}
 android_target=${SKYWARD_ANDROID_TARGET:-/tmp/skyward-nabu-android}
 init_target=${SKYWARD_INIT_TARGET:-/tmp/skyward-nabu-system-init}
@@ -25,19 +33,28 @@ cd "$repo_dir"
 
 # Extract the recovery materials once. The original compressed ramdisk and
 # kernel are retained separately from the prepared base.
+dual_boot_args=()
+if [[ "${SKYWARD_DUAL_BOOT:-0}" == "1" ]]; then
+    dual_boot_args=(--dual-boot)
+fi
 if [[ ! -d "$output_dir/nabu/source-root" ]]; then
     python3 "$device_dir/prepare.py" --boot "$rom_dir/boot.img" \
-        --out "$output_dir/nabu" --extract "$output_dir/nabu/source-root"
+        --out "$output_dir/nabu" --extract "$output_dir/nabu/source-root" "${dual_boot_args[@]}"
+fi
+vndk_args=()
+if [[ -d "$rom_dir/vndk30/root" ]]; then
+    vndk_args=(--vndk "$rom_dir/vndk30/root")
 fi
 python3 "$device_dir/collect.py" --vendor "$rom_dir/vendor" \
-    --vndk "$rom_dir/vndk30/root" --base "$output_dir/nabu/source-root"
+    "${vndk_args[@]}" --base "$output_dir/nabu/source-root"
+mkdir -p "$device_dir/overlay/system/bin"
 "$clang" -Os -Wall -Wextra -Werror -fPIE -pie -Wl,--strip-all \
     "$device_dir/keymaster-compat.c" -ldl -o "$device_dir/overlay/system/bin/skyward-keymaster-compat"
 "$clang" -Os -Wall -Wextra -Werror -fPIE -pie -Wl,--strip-all \
     "$device_dir/servicemanager.c" -o "$device_dir/overlay/system/bin/skyward-servicemanager"
 "$clang" -Os -Wall -Wextra -Werror -fPIE -pie -Wl,--strip-all \
     "$device_dir/browser-runner.c" -o "$device_dir/overlay/system/bin/skyward-browser"
-python3 "$device_dir/prepare.py" --boot "$rom_dir/boot.img" --out "$output_dir/nabu"
+python3 "$device_dir/prepare.py" --boot "$rom_dir/boot.img" --out "$output_dir/nabu" "${dual_boot_args[@]}"
 
 CARGO_TARGET_DIR="$host_target" cargo build --locked --release -p skyward-pack
 CARGO_TARGET_DIR="$android_target" cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward
@@ -50,7 +67,7 @@ system_init="$init_target/aarch64-linux-android/release/system-init"
     --config "$repo_dir/devices/nabu.toml" --font "$repo_dir/resources/fonts/MiSansVF.ttf" \
     --mono "$repo_dir/resources/fonts/KirkMono-Regular.ttf" --mono-license "$repo_dir/resources/fonts/KirkMono-OFL.txt" \
     --out "$output_dir/skyward-nabu-boot.img"
-python3 "$device_dir/verify.py" "$output_dir/skyward-nabu-boot.img" --source "$rom_dir/boot.img" --binary "$binary"
+python3 "$device_dir/verify.py" "$output_dir/skyward-nabu-boot.img" --source "$rom_dir/boot.img" --binary "$binary" "${dual_boot_args[@]}"
 mkdir -p "$output_dir/bin"
 cp "$binary" "$system_init" "$host_target/release/skyward-pack" "$output_dir/bin/"
 chmod 755 "$output_dir/bin/"*

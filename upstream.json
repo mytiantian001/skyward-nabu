@@ -1,7 +1,7 @@
 {
   "url": "https://github.com/kirklin/skyward.git",
-  "commit": "c5e09f6eb644e75e051b309f98d6745ccbc97d81",
-  "version": "0.3.1",
+  "commit": "0fce28de9b520be712ba27d299f92a84df6d4258",
+  "version": "0.6.1",
   "rust": "1.100.0",
   "ndk": "r29",
   "android_api": 30

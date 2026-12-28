@@ -7,6 +7,13 @@ from pathlib import Path, PurePosixPath
 import re
 import stat
 import struct
+import subprocess
+
+
+def decompress_ramdisk(data):
+    if data[:4] == b"\x28\xb5\x2f\xfd":
+        return subprocess.run(["zstd", "-d", "-c"], input=data, check=True, capture_output=True).stdout
+    return gzip.decompress(data)
 
 
 def align(n, unit=4):
@@ -92,17 +99,22 @@ def image(header, kernel, ramdisk):
     return result
 
 
-def recovery_header(header):
+def recovery_header(header, dual_boot=False):
     header = bytearray(header)
     cmdline = header[44:1580].split(b"\0", 1)[0].decode()
-    settings = {
-        # The reused TWRP first-stage init checks this before force_normal_boot.
-        # androidboot.fastboot alone does not prevent switching into Android.
-        "twrpfastboot": "1",
-        "androidboot.fastboot": "1",
-        "androidboot.selinux": "permissive",
-        "firmware_class.path": "/system/etc/firmware",
-    }
+    if dual_boot:
+        settings = {
+            "firmware_class.path": "/system/etc/firmware",
+        }
+    else:
+        settings = {
+            # The reused TWRP first-stage init checks this before force_normal_boot.
+            # androidboot.fastboot alone does not prevent switching into Android.
+            "twrpfastboot": "1",
+            "androidboot.fastboot": "1",
+            "androidboot.selinux": "permissive",
+            "firmware_class.path": "/system/etc/firmware",
+        }
     words = [word for word in cmdline.split() if word.split("=", 1)[0] not in settings]
     words.extend(f"{key}={value}" for key, value in settings.items())
     encoded = " ".join(words).encode()
@@ -151,6 +163,7 @@ def prepare(entries, overlay):
                 or "twrp" in name.lower()
                 or name.startswith(("ramdisk-files", "init.recovery.qcom_decrypt", "init.recovery.services.qcom_decrypt"))
                 or name in ("system/bin/prepdecrypt.sh", "system/bin/overrideprops.sh",
+                            "system/bin/clean_vintf.sh",
                             "system/etc/init/keystore2.rc", "system/etc/init/hwservicemanager.rc")):
             del entries[name]
     init_path = "system/etc/init/hw/init.rc"
@@ -187,10 +200,11 @@ def main():
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--extract", type=Path, help="Empty directory for the original ramdisk")
     parser.add_argument("--overlay", type=Path, default=Path(__file__).resolve().parent / "overlay")
+    parser.add_argument("--dual-boot", action="store_true", help="Do not force recovery in kernel cmdline (for permanent boot_a flashing)")
     args = parser.parse_args()
     data = args.boot.read_bytes()
     header, kernel, compressed = boot_parts(data)
-    entries = read_cpio(gzip.decompress(compressed))
+    entries = read_cpio(decompress_ramdisk(compressed))
     args.out.mkdir(parents=True, exist_ok=True)
     if args.extract:
         extract(entries, args.extract)
@@ -207,7 +221,7 @@ def main():
                     {"path": n, "mode": oct(f[1]), "size": len(d)} for n, (f, d) in entries.items()]}
     (args.out / "source.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
     prepared = prepare(entries, args.overlay)
-    header = recovery_header(header)
+    header = recovery_header(header, dual_boot=args.dual_boot)
     packed = gzip.compress(archive(prepared), compresslevel=9, mtime=0)
     (args.out / "prepared-base.img").write_bytes(image(header, kernel, packed))
     print(f"Prepared {args.out / 'prepared-base.img'} ({len(prepared)} ramdisk entries)")

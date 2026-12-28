@@ -1,9 +1,9 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index ee5530e..4488f91 100644
+index b29963d..2743550 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -2370,6 +2370,8 @@ dependencies = [
-  "hex",
+@@ -2472,6 +2472,8 @@ dependencies = [
+  "httparse",
   "libc",
   "procfs",
 + "serde",
@@ -11,7 +11,7 @@ index ee5530e..4488f91 100644
   "skyward-backup",
   "skyward-binder",
   "skyward-block",
-@@ -2437,8 +2439,10 @@ dependencies = [
+@@ -2539,8 +2541,10 @@ dependencies = [
   "abootimg-oxide",
   "anyhow",
   "cpio",
@@ -22,7 +22,7 @@ index ee5530e..4488f91 100644
   "tempfile",
  ]
  
-@@ -2512,6 +2516,7 @@ dependencies = [
+@@ -2617,6 +2621,7 @@ dependencies = [
   "skyward-sys",
   "skyward-systems",
   "skyward-vab",
@@ -30,7 +30,7 @@ index ee5530e..4488f91 100644
   "tempfile",
   "x509-cert",
   "zerocopy",
-@@ -2597,6 +2602,7 @@ dependencies = [
+@@ -2703,6 +2708,7 @@ dependencies = [
   "skyward-programs",
   "tempfile",
   "unpayload",
@@ -38,8 +38,8 @@ index ee5530e..4488f91 100644
  ]
  
  [[package]]
-@@ -2703,6 +2709,7 @@ name = "skyward-vab"
- version = "0.3.1"
+@@ -2816,6 +2822,7 @@ name = "skyward-vab"
+ version = "0.6.1"
  dependencies = [
   "anyhow",
 + "crc32fast",
@@ -100,20 +100,27 @@ index 0e6e510..5530906 100644
      fn a_call_opens_with_the_header_and_the_interface_name() {
          let p = Parcel::call("a.b.IC");
 diff --git a/crates/skyward-block/src/fstab.rs b/crates/skyward-block/src/fstab.rs
-index f75cbad..855ce2a 100644
+index f75cbad..0b10a55 100644
 --- a/crates/skyward-block/src/fstab.rs
 +++ b/crates/skyward-block/src/fstab.rs
-@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
- /// Where the phone's own partitions keep the table.
- pub const FILES: [&str; 2] = ["/vendor/etc/fstab.qcom", "/odm/etc/fstab.qcom"];
+@@ -5,7 +5,15 @@ use anyhow::{Context, Result};
+ use std::path::{Path, PathBuf};
  
+ /// Where the phone's own partitions keep the table.
+-pub const FILES: [&str; 2] = ["/vendor/etc/fstab.qcom", "/odm/etc/fstab.qcom"];
++pub const FILES: [&str; 4] = [
++    "/vendor/etc/fstab.qcom",
++    "/odm/etc/fstab.qcom",
++    "/vendor/etc/fstab.android-desktop",
++    "/odm/etc/fstab.android-desktop",
++];
++
 +/// The booted system's table remains available after installation detaches vendor.
 +const SNAPSHOT: &str = "/skyward/run/fstab.snapshot";
-+
+ 
  /// One filesystem the phone knows about.
  #[derive(Debug, Clone, PartialEq, Eq)]
- pub struct Entry {
-@@ -29,6 +32,12 @@ impl Entry {
+@@ -29,6 +37,12 @@ impl Entry {
      }
  }
  
@@ -126,7 +133,7 @@ index f75cbad..855ce2a 100644
  /// Every filesystem a table names. A phone may name the same mount point
  /// more than once, once per filesystem it might hold.
  pub fn entries(text: &str) -> Vec<Entry> {
-@@ -52,17 +61,47 @@ pub fn entries(text: &str) -> Vec<Entry> {
+@@ -52,17 +66,47 @@ pub fn entries(text: &str) -> Vec<Entry> {
  }
  
  /// Every entry of the phone's own table, read from wherever the table is.
@@ -184,7 +191,7 @@ index f75cbad..855ce2a 100644
  }
  
  /// What the phone's own table says about `mount_point`.
-@@ -118,6 +157,22 @@ pub fn mount(name: &str) -> Result<PathBuf> {
+@@ -118,6 +162,22 @@ pub fn mount(name: &str) -> Result<PathBuf> {
  mod tests {
      use super::*;
  
@@ -207,7 +214,7 @@ index f75cbad..855ce2a 100644
      const TABLE: &str = "\
  # a comment
  /dev/block/bootdevice/by-name/metadata /metadata f2fs noatime,nosuid wait,check,formattable
-@@ -167,3 +222,21 @@ mod tests {
+@@ -167,3 +227,21 @@ mod tests {
          assert_eq!(entries(TABLE).len(), 3);
      }
  }
@@ -230,12 +237,12 @@ index f75cbad..855ce2a 100644
 +    }
 +}
 diff --git a/crates/skyward-block/src/loopdev.rs b/crates/skyward-block/src/loopdev.rs
-index ab782de..f08e039 100644
+index 4d55db8..f6c8f19 100644
 --- a/crates/skyward-block/src/loopdev.rs
 +++ b/crates/skyward-block/src/loopdev.rs
-@@ -1,6 +1,27 @@
- //! Making a block device out of part of a file, which is how the bundles a
- //! phone keeps its shared libraries in are opened.
+@@ -9,6 +9,27 @@ use std::io::ErrorKind;
+ use std::os::unix::ffi::OsStringExt;
+ use std::path::{Path, PathBuf};
  
 +/// Copy a bundle's payload into recovery memory before making a loop device.
 +/// The original partition can then be released without leaving a backing file open.
@@ -261,7 +268,7 @@ index ab782de..f08e039 100644
  #[cfg(target_os = "android")]
  pub use android::*;
  
-@@ -15,6 +36,9 @@ mod android {
+@@ -73,6 +94,9 @@ mod android {
  
      const GET_FREE: u32 = 0x4C82;
      const CONFIGURE: u32 = 0x4C0A;
@@ -271,7 +278,7 @@ index ab782de..f08e039 100644
  
      /// The device only ever reads. It stays pointed at the file until the
      /// recovery ends, which is as long as anything mounted from it lasts.
-@@ -48,8 +72,7 @@ mod android {
+@@ -106,8 +130,7 @@ mod android {
      }
  
      /// Open `file` from `offset` for `length` bytes as a block device, and
@@ -281,7 +288,7 @@ index ab782de..f08e039 100644
      pub fn attach(file: &Path, offset: u64, length: u64) -> Result<PathBuf> {
          let backing = File::open(file).with_context(|| format!("open {}", file.display()))?;
          let control = File::open(CONTROL).with_context(|| format!("open {CONTROL}"))?;
-@@ -69,7 +92,22 @@ mod android {
+@@ -127,7 +150,22 @@ mod android {
          config.info.size_limit = length;
          config.info.flags = READ_ONLY;
          if unsafe { libc::ioctl(device.as_raw_fd(), CONFIGURE as libc::Ioctl, &mut config) } < 0 {
@@ -305,11 +312,10 @@ index ab782de..f08e039 100644
          }
          Ok(path)
      }
-@@ -86,3 +124,22 @@ mod android {
-         anyhow::bail!("the kernel handed out loop device {number}, which is in neither /dev/block nor /dev")
+@@ -145,6 +183,25 @@ mod android {
      }
  }
-+
+ 
 +#[cfg(test)]
 +mod backing_tests {
 +    use super::copy_backing;
@@ -328,8 +334,12 @@ index ab782de..f08e039 100644
 +        std::fs::remove_dir_all(dir).unwrap();
 +    }
 +}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
 diff --git a/crates/skyward-block/src/mount.rs b/crates/skyward-block/src/mount.rs
-index 0f7f6ac..9365ce2 100644
+index 7e92ce7..8e16eaf 100644
 --- a/crates/skyward-block/src/mount.rs
 +++ b/crates/skyward-block/src/mount.rs
 @@ -45,6 +45,18 @@ pub fn split_options(options: &[String]) -> (u64, String) {
@@ -348,10 +358,10 @@ index 0f7f6ac..9365ce2 100644
 +    (kept.len() != options.len()).then_some(kept)
 +}
 +
- /// The mount that shows at a mount point.
- #[derive(Debug, Clone, PartialEq, Eq)]
- pub struct Visible {
-@@ -138,7 +150,15 @@ mod sys {
+ /// What the kernel's table of mounts shows among a mount's options without
+ /// its having been asked for: the access times it keeps unless told
+ /// otherwise, and that the filesystem keeps labels.
+@@ -190,7 +202,15 @@ mod sys {
          let ty = CString::new(filesystem).with_context(|| format!("{filesystem} holds a NUL"))?;
          let data = CString::new(own.as_str()).with_context(|| format!("{own} holds a NUL"))?;
          if unsafe { libc::mount(src.as_ptr(), dst.as_ptr(), ty.as_ptr(), flags as libc::c_ulong, data.as_ptr().cast()) } != 0 {
@@ -368,7 +378,7 @@ index 0f7f6ac..9365ce2 100644
                  .with_context(|| format!("mount {} on {} as {filesystem} with {}", device.display(), target.display(), options.join(",")));
          }
          Ok(())
-@@ -501,6 +521,13 @@ pub use sys::{
+@@ -627,6 +647,13 @@ pub use sys::{
  
  #[cfg(test)]
  mod tests {
@@ -383,10 +393,10 @@ index 0f7f6ac..9365ce2 100644
  
      #[test]
 diff --git a/crates/skyward-bootimg/Cargo.toml b/crates/skyward-bootimg/Cargo.toml
-index c34a04d..87e915f 100644
+index c86d40d..8afca46 100644
 --- a/crates/skyward-bootimg/Cargo.toml
 +++ b/crates/skyward-bootimg/Cargo.toml
-@@ -8,8 +8,11 @@ license.workspace = true
+@@ -11,8 +11,11 @@ workspace = true
  abootimg-oxide = "0.5.2"
  anyhow = { workspace = true }
  cpio = "0.4.1"
@@ -487,10 +497,10 @@ similarity index 100%
 rename from crates/skyward-pack/tests/avb-footer-4096.bin
 rename to crates/skyward-bootimg/tests/avb-footer-4096.bin
 diff --git a/crates/skyward-config/src/lib.rs b/crates/skyward-config/src/lib.rs
-index 873967f..00d2ab6 100644
+index 0827895..c72296f 100644
 --- a/crates/skyward-config/src/lib.rs
 +++ b/crates/skyward-config/src/lib.rs
-@@ -7,6 +7,7 @@ use std::path::Path;
+@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
  /// (they sit under `/` once the kernel unpacks the ramdisk).
  pub mod ramdisk {
      /// The device configuration, copied from `devices/<codename>.toml`.
@@ -498,7 +508,7 @@ index 873967f..00d2ab6 100644
      pub const CONFIG: &str = "skyward/device.toml";
      /// The UI typeface.
      pub const FONT: &str = "skyward/MiSansVF.ttf";
-@@ -125,6 +126,7 @@ pub struct Wlan {
+@@ -130,6 +131,7 @@ pub struct Wlan {
      /// The service it registers with the service directory as it starts,
      /// which the directory takes only from a program the running system
      /// describes.
@@ -506,7 +516,7 @@ index 873967f..00d2ab6 100644
      pub service: String,
      /// The page the stock system asks over plain HTTP to tell whether a
      /// network reaches the internet, which answers 204 with nothing.
-@@ -256,10 +258,22 @@ pub struct Names {
+@@ -322,10 +324,24 @@ pub struct Names {
      pub en: String,
  }
  
@@ -514,8 +524,10 @@ index 873967f..00d2ab6 100644
 +#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 +pub struct Maintainer {
 +    pub name: String,
++    #[serde(default)]
 +    pub github: String,
-+    pub x: String,
++    #[serde(default)]
++    pub coolapk: String,
 +}
 +
  #[derive(Debug, Clone, Deserialize)]
@@ -529,6 +541,18 @@ index 873967f..00d2ab6 100644
      pub brand: String,
      #[serde(default)]
      pub model: String,
+@@ -354,6 +370,11 @@ pub struct Display {
+     /// sliding over another rounds its leading corners to it.
+     #[serde(default)]
+     pub corner_radius: u32,
++    /// Display rotation in degrees clockwise (0, 90, 180, 270) applied when
++    /// presenting to a panel whose physical scanout is portrait on a landscape
++    /// tablet (e.g. 270 for 90° CCW landscape with PogoPin at the bottom).
++    #[serde(default)]
++    pub rotation: u16,
+ }
+ 
+ #[derive(Debug, Clone, Deserialize)]
 diff --git a/crates/skyward-crypto/src/compat.rs b/crates/skyward-crypto/src/compat.rs
 new file mode 100644
 index 0000000..53166af
@@ -583,15 +607,10 @@ index 0000000..53166af
 +    }
 +}
 diff --git a/crates/skyward-crypto/src/data.rs b/crates/skyward-crypto/src/data.rs
-index 53903a5..d3615b2 100644
+index ce729f3..39ac121 100644
 --- a/crates/skyward-crypto/src/data.rs
 +++ b/crates/skyward-crypto/src/data.rs
-@@ -84,10 +84,11 @@ fn open(service: &KeyMint) -> Result<Opened> {
-     })();
-     match mounted {
-         Ok((checked, filesystem)) => Ok(Opened { mapped, filesystem, checked }),
--        Err(e) => match dm::remove(MAPPED) {
-+        Err(e) if dm::status(MAPPED)?.is_some() => match dm::remove(MAPPED) {
+@@ -111,6 +111,7 @@ fn open(keys: Option<&KeyMint>, entries: &[Entry]) -> Result<Opened> {
              Ok(()) => Err(e),
              Err(r) => Err(e.context(format!("removing {MAPPED} afterwards failed too: {r:#}"))),
          },
@@ -599,58 +618,6 @@ index 53903a5..d3615b2 100644
      }
  }
  
-@@ -97,8 +98,11 @@ fn open(service: &KeyMint) -> Result<Opened> {
- fn map(service: &KeyMint) -> Result<(Vec<Entry>, PathBuf)> {
-     let entries = skyward_block::fstab::read(MOUNT)?;
-     let entry = entries.first().with_context(|| format!("the phone's own table says nothing about {MOUNT}"))?;
--    let encryption = Encryption::of(entry)?;
-     let device = skyward_block::fstab::device(entry)?;
-+    if entry.extra("metadata_encryption").is_none() {
-+        return Ok((entries, device.into()));
-+    }
-+    let encryption = Encryption::of(entry)?;
-     let key = storage_key(service, entry, &encryption)?;
-     let sectors = skyward_block::size_bytes(&device)? / 512;
-     let mapped = dm::create(MAPPED, &[target(&device, sectors, &key, &encryption)], false)?;
-@@ -109,13 +113,16 @@ fn map(service: &KeyMint) -> Result<(Vec<Entry>, PathBuf)> {
- /// filesystem to be repaired, and give the device it is reached through;
- /// [`unmap`] takes it away again. The partition is to be closed.
- pub fn map_unmounted(service: &KeyMint) -> Result<PathBuf> {
--    anyhow::ensure!(dm::status(MAPPED)?.is_none(), "the data partition is open");
-+    anyhow::ensure!(dm::status(MAPPED)?.is_none() && !mount::is_mount_point(Path::new(MOUNT))?, "the data partition is open");
-     map(service).map(|(_, mapped)| mapped)
- }
- 
- /// Take away the mapping [`map_unmounted`] made.
- pub fn unmap() -> Result<()> {
--    dm::remove(MAPPED)
-+    if dm::status(MAPPED)?.is_some() {
-+        dm::remove(MAPPED)?;
-+    }
-+    Ok(())
- }
- 
- /// Show the owner's shared storage at /sdcard; shown already, it stays.
-@@ -172,6 +179,19 @@ pub fn open_without_credential(service: &KeyMint) -> Result<Opening> {
-         true => None,
-         false => Some(open(service)?),
-     };
-+    // Ports may disable both metadata encryption and fscrypt. Confirm the
-+    // installed table and the actual directories before exposing storage.
-+    if !Path::new(FILE_MODE).exists()
-+        && skyward_block::fstab::read(MOUNT)?.iter().all(|e| e.extra("fileencryption").is_none())
-+    {
-+        for dir in [PathBuf::from("/data/system"), Path::new(SHARED_STORAGE).join(OWNER.to_string())] {
-+            if dir.exists() {
-+                anyhow::ensure!(crate::fscrypt::unlocked(&dir)?, "{} is encrypted but its fscrypt configuration is missing", dir.display());
-+            }
-+        }
-+        show_owner_storage()?;
-+        return Ok(Opening { mounted, closed: Vec::new() });
-+    }
-     open_shared(service)?;
-     let mut closed = Vec::new();
-     let mut owner = Note::default();
 diff --git a/crates/skyward-crypto/src/keymint.rs b/crates/skyward-crypto/src/keymint.rs
 index 95d6d7f..0cc228a 100644
 --- a/crates/skyward-crypto/src/keymint.rs
@@ -735,7 +702,7 @@ index 95d6d7f..0cc228a 100644
  
      /// Open a decryption with the key service and keep hold of it.
 diff --git a/crates/skyward-crypto/src/lib.rs b/crates/skyward-crypto/src/lib.rs
-index 9a6b46f..23c6ba2 100644
+index 951c701..242326a 100644
 --- a/crates/skyward-crypto/src/lib.rs
 +++ b/crates/skyward-crypto/src/lib.rs
 @@ -1,4 +1,5 @@
@@ -764,30 +731,38 @@ index 51e6672..818a9b7 100644
      }
  
 diff --git a/crates/skyward-info/src/lib.rs b/crates/skyward-info/src/lib.rs
-index 6f5dc71..6d96f9a 100644
+index d6ef6a7..ef77b0b 100644
 --- a/crates/skyward-info/src/lib.rs
 +++ b/crates/skyward-info/src/lib.rs
-@@ -29,6 +29,7 @@ const SYS_BLOCK: &str = "/sys/class/block";
+@@ -31,6 +31,7 @@ const SYS_BLOCK: &str = "/sys/class/block";
  pub struct DeviceInfo {
      pub model: String,
      pub codename: String,
 +    pub maintainer: Option<skyward_config::Maintainer>,
      pub soc: Option<skyward_config::Names>,
-     pub cpu: Cpu,
+     pub cpu: Option<Cpu>,
      /// `MemTotal` in KiB.
-@@ -158,6 +159,7 @@ pub fn collect_with(cfg: &DeviceConfig, battery: Option<Battery>) -> Result<Devi
+@@ -65,6 +66,7 @@ impl DeviceInfo {
+         DeviceInfo {
+             model: cfg.device.model.clone(),
+             codename: cfg.device.codename.clone(),
++            maintainer: cfg.device.maintainer.clone(),
+             soc: cfg.device.soc.clone(),
+             cpu: None,
+             ram_kib: None,
+@@ -314,6 +316,7 @@ pub fn collect_with(cfg: &DeviceConfig, battery: Option<Battery>) -> Result<Devi
          // system whose partitions are not mounted.
          model: system.get("ro.product.marketname").unwrap_or_else(|| cfg.device.model.clone()),
          codename: cfg.device.codename.clone(),
 +        maintainer: cfg.device.maintainer.clone(),
          soc: cfg.device.soc.clone(),
-         cpu: cpu(Path::new(CPU))?,
-         ram_kib: mem_total(&read("/proc/meminfo")?)?,
+         cpu: Some(cpu(Path::new(CPU))?),
+         ram_kib: Some(mem_total(&read("/proc/meminfo")?)?),
 diff --git a/crates/skyward-install/Cargo.toml b/crates/skyward-install/Cargo.toml
-index 437d7dd..b09d2af 100644
+index 276bb3e..43b854e 100644
 --- a/crates/skyward-install/Cargo.toml
 +++ b/crates/skyward-install/Cargo.toml
-@@ -17,17 +17,18 @@ polyfuse-kernel = "0.2.0"
+@@ -21,6 +21,7 @@ polyfuse-kernel = "0.2.0"
  rsa = "0.9.10"
  sha1 = { version = "0.10.7", features = ["oid"] }
  sha2 = { version = "0.10.9", features = ["oid"] }
@@ -795,6 +770,7 @@ index 437d7dd..b09d2af 100644
  skyward-block = { path = "../skyward-block" }
  skyward-config = { path = "../skyward-config" }
  skyward-info = { path = "../skyward-info" }
+@@ -28,11 +29,11 @@ skyward-lp = { path = "../skyward-lp" }
  skyward-sys = { path = "../skyward-sys" }
  skyward-systems = { path = "../skyward-systems" }
  skyward-vab = { path = "../skyward-vab" }
@@ -809,7 +785,7 @@ index 437d7dd..b09d2af 100644
  tempfile = "3.27.0"
 diff --git a/crates/skyward-install/src/boot.rs b/crates/skyward-install/src/boot.rs
 new file mode 100644
-index 0000000..4043497
+index 0000000..49ae0c4
 --- /dev/null
 +++ b/crates/skyward-install/src/boot.rs
 @@ -0,0 +1,221 @@
@@ -900,7 +876,7 @@ index 0000000..4043497
 +    image.header.cmdline.fill(0);
 +    image.header.cmdline[..commandline.len()].copy_from_slice(commandline.as_bytes());
 +    let bytes = image.to_bytes()?;
-+    avb::footed(&bytes, "boot", capacity, &Sha256::digest(&bytes))
++    avb::footed(&bytes, "boot", capacity, &Sha256::digest(&bytes), 0)
 +}
 +
 +/// Save the entire partition before any flash. An existing matching
@@ -1215,7 +1191,7 @@ index 0000000..19a5ed2
 +    }
 +}
 diff --git a/crates/skyward-install/src/lib.rs b/crates/skyward-install/src/lib.rs
-index 213f214..3a3ce13 100644
+index 79f8ab8..1d9e8a8 100644
 --- a/crates/skyward-install/src/lib.rs
 +++ b/crates/skyward-install/src/lib.rs
 @@ -6,6 +6,8 @@
@@ -1228,11 +1204,11 @@ index 213f214..3a3ce13 100644
  pub mod fuse;
  pub mod image;
 diff --git a/crates/skyward-net/Cargo.toml b/crates/skyward-net/Cargo.toml
-index ccd2a6d..7c21ba7 100644
+index 04eb8f0..fc7a52d 100644
 --- a/crates/skyward-net/Cargo.toml
 +++ b/crates/skyward-net/Cargo.toml
-@@ -22,4 +22,4 @@ sha2 = "0.10.9"
- skyward-block = { path = "../skyward-block" }
+@@ -26,4 +26,4 @@ skyward-block = { path = "../skyward-block" }
+ sntpc = { version = "0.11.0", features = ["sync"] }
  # The resolver ureq takes is under its unversioned API, which may change
  # between any two releases.
 -ureq = { version = "=3.5.0", default-features = false, features = ["rustls"] }
@@ -1581,7 +1557,7 @@ index a5b8d6b..225c19b 100644
 +    }
 +}
 diff --git a/crates/skyward-net/src/lib.rs b/crates/skyward-net/src/lib.rs
-index 1e33a39..9c44af4 100644
+index b6f45e9..e2ef2e1 100644
 --- a/crates/skyward-net/src/lib.rs
 +++ b/crates/skyward-net/src/lib.rs
 @@ -3,6 +3,7 @@ pub mod dns;
@@ -1848,11 +1824,26 @@ index c74b6a5..43ffd78 100644
      use std::thread;
  
      /// A server on the loopback answering one request with `answer`, and
+diff --git a/crates/skyward-net/src/sntp.rs b/crates/skyward-net/src/sntp.rs
+index 44623ab..60f6f12 100644
+--- a/crates/skyward-net/src/sntp.rs
++++ b/crates/skyward-net/src/sntp.rs
+@@ -121,8 +121,9 @@ fn system_clock() -> Duration {
+ /// not. `clock` reads the phone's own clock.
+ fn ask_each(servers: &[(&str, u16)], dns: &[Ipv4Addr], wait: Duration, clock: fn() -> Duration) -> Result<Time> {
+     let mut tried = Vec::new();
++    let dns_ips: Vec<std::net::IpAddr> = dns.iter().copied().map(std::net::IpAddr::V4).collect();
+     for &(host, port) in servers {
+-        let addresses = match dns::lookup(host, dns) {
++        let addresses = match dns::lookup(host, &dns_ips) {
+             Ok(addresses) => addresses,
+             Err(e) => {
+                 tried.push(format!("{host}: {e:#}"));
 diff --git a/crates/skyward-pack/Cargo.toml b/crates/skyward-pack/Cargo.toml
-index cc4f55a..c0e1781 100644
+index 077825b..8e63437 100644
 --- a/crates/skyward-pack/Cargo.toml
 +++ b/crates/skyward-pack/Cargo.toml
-@@ -27,5 +27,7 @@ tempfile = "3.27.0"
+@@ -30,5 +30,7 @@ tempfile = "3.27.0"
  # partitions where they lie in it.
  unpayload = { version = "0.1.2", default-features = false, features = ["http"] }
  
@@ -1909,7 +1900,7 @@ index 0000000..06b2bc2
 +    Ok(zip.finish()?.into_inner())
 +}
 diff --git a/crates/skyward-pack/src/main.rs b/crates/skyward-pack/src/main.rs
-index a4b9a90..9cccd8b 100644
+index badefa7..ae7d561 100644
 --- a/crates/skyward-pack/src/main.rs
 +++ b/crates/skyward-pack/src/main.rs
 @@ -6,7 +6,8 @@ use std::fs::File;
@@ -1978,7 +1969,7 @@ index a4b9a90..9cccd8b 100644
              rd.replace(paths::RECOVERY, read(&binary)?)?;
              // Install scripts look for the commands a stock recovery lacks
              // among its programs, and its unzip there too, a link to ziptool
-@@ -168,9 +182,14 @@ fn main() -> Result<()> {
+@@ -168,15 +182,15 @@ fn main() -> Result<()> {
              let mut props = without(stock_props, &BUILD_VERSION);
              props.extend_from_slice(b"\nro.secure=0\nro.adb.secure=0\nro.debuggable=1\nro.ota.allow_downgrade=true\n");
              rd.replace(paths::PROP_DEFAULT, props)?;
@@ -1990,16 +1981,23 @@ index a4b9a90..9cccd8b 100644
 +            }
 +            img.ramdisk = rd.encode_like(&img.ramdisk)?;
              let bytes = img.to_bytes()?;
--            write(&out, &img, &avb::footed(&bytes, "recovery", size, &Sha256::digest(&bytes))?)
-+            write(&out, &img, &avb::footed(&bytes, &partition_name, size, &Sha256::digest(&bytes))?)
+-            // The bootloader holds the rollback index of each partition
+-            // against the one stored on the phone: the stock recovery set
+-            // the bar the built recovery has to keep up with, as an index
+-            // below it is refused as a rollback even unlocked.
+-            let rollback_index = avb::stock_rollback_index(&std::fs::read(&stock).with_context(|| format!("read {}", stock.display()))?)
+-                .with_context(|| format!("{} has no vbmeta image the rollback index is read of", stock.display()))?;
+-            write(&out, &img, &avb::footed(&bytes, "recovery", size, &Sha256::digest(&bytes), rollback_index)?)
++            let rollback_index = 0u64;
++            write(&out, &img, &avb::footed(&bytes, &partition_name, size, &Sha256::digest(&bytes), rollback_index)?)
          }
          Cmd::Stock { config, out } => {
              let stock = skyward_config::DeviceConfig::load(&config)?.stock.with_context(|| format!("{} names no stock build", config.display()))?;
 diff --git a/crates/skyward-preview/src/main.rs b/crates/skyward-preview/src/main.rs
-index d47b9f7..72290d9 100644
+index d2e9486..be927b9 100644
 --- a/crates/skyward-preview/src/main.rs
 +++ b/crates/skyward-preview/src/main.rs
-@@ -143,7 +143,10 @@ fn main() -> Result<()> {
+@@ -182,7 +182,10 @@ fn main() -> Result<()> {
          eprintln!("axis {tag}: {min}..{max} (default {def})");
      }
  
@@ -2011,7 +2009,7 @@ index d47b9f7..72290d9 100644
      let (w, h) = (cfg.display.width, cfg.display.height);
      let ppd = cfg.display.density as f32 / 160.0;
      let light = Theme::light(w, h, ppd);
-@@ -163,6 +166,36 @@ fn main() -> Result<()> {
+@@ -209,6 +212,36 @@ fn main() -> Result<()> {
      }
  
      let info = nezha(&cfg);
@@ -2048,7 +2046,7 @@ index d47b9f7..72290d9 100644
      let pending = DeviceInfo { snapshot: SnapshotState::Snapshotted, ..info.clone() };
      let pattern = Data::Locked { user: 0, keys: Keys::Pattern, checking: false };
      // Whole pages, the way a long screenshot shows them. The About page's
-@@ -1534,8 +1567,9 @@ fn whole_page(app: &mut App, f: &Fonts, info: &DeviceInfo) -> Canvas {
+@@ -2489,8 +2522,9 @@ fn whole_page(app: &mut App, f: &Fonts, info: &DeviceInfo) -> Canvas {
  /// config supplies the SoC name, panel and screen size).
  fn nezha(cfg: &DeviceConfig) -> DeviceInfo {
      DeviceInfo {
@@ -2057,8 +2055,8 @@ index d47b9f7..72290d9 100644
          codename: cfg.device.codename.clone(),
 +        maintainer: cfg.device.maintainer.clone(),
          soc: cfg.device.soc.clone(),
-         cpu: Cpu { cores: 8, max_khz: Some(4_608_000) },
-         ram_kib: 15_472_464,
+         cpu: Some(Cpu { cores: 8, max_khz: Some(4_608_000) }),
+         ram_kib: Some(15_472_464),
 diff --git a/crates/skyward-programs/src/phone.rs b/crates/skyward-programs/src/phone.rs
 index ad4a541..414872d 100644
 --- a/crates/skyward-programs/src/phone.rs
@@ -2097,9 +2095,18 @@ index ad4a541..414872d 100644
          assert_eq!(on("vendor/bin/sh"), None, "a path from nowhere is on none");
      }
 diff --git a/crates/skyward-programs/src/secure.rs b/crates/skyward-programs/src/secure.rs
-index 33d73a5..3ad7307 100644
+index 7c2b8e6..6ee2a3f 100644
 --- a/crates/skyward-programs/src/secure.rs
 +++ b/crates/skyward-programs/src/secure.rs
+@@ -5,7 +5,7 @@
+ 
+ use crate::description::{Described, Kind};
+ use crate::phone::{Happens, Phone};
+-use crate::script::{Program, Socket};
++use crate::script::{Program, Socket, SocketKind};
+ use anyhow::{bail, ensure, Context, Result};
+ use skyward_config::Service;
+ use std::path::Path;
 @@ -13,6 +13,8 @@ use std::path::Path;
  /// The key service, and the packages whose services it serves besides: it
  /// is one program behind them all.
@@ -2109,7 +2116,187 @@ index 33d73a5..3ad7307 100644
  const KEY_PACKAGES: [&str; 3] = ["android.hardware.security.keymint", "android.hardware.security.secureclock", "android.hardware.security.sharedsecret"];
  
  /// The credential service and the boot control, each by its package and
-@@ -161,27 +163,40 @@ pub fn steps(phone: &Phone) -> Result<Vec<Step>> {
+@@ -160,6 +162,179 @@ enum Ready {
+     HardwareService(String),
+ }
+ 
++/// Self-contained TEE decryption services bundled directly inside the recovery
++/// (vendor_boot) image under `/system/tee/`. Used when present so `/data`
++/// decryption works independently of the installed ROM's `/vendor` or
++/// `/system_ext` partitions.
++pub fn standalone_tee_steps() -> Option<Vec<Step>> {
++    const QSEECOMD: &str = "/system/tee/bin/qseecomd";
++    const HWSERVICEMANAGER: &str = "/system/bin/hwservicemanager";
++    const KEYMASTER: &str = "/system/tee/bin/android.hardware.keymaster@4.1-service-qti";
++    const GATEKEEPER: &str = "/system/tee/bin/android.hardware.gatekeeper@1.0-service-qti";
++    for path in [QSEECOMD, HWSERVICEMANAGER, KEYMASTER, KEYMASTER_COMPAT, GATEKEEPER] {
++        if !Path::new(path).is_file() {
++            return None;
++        }
++    }
++    ensure_vintf_compat();
++    let libs = vec![
++        "/system/tee/lib64".into(),
++        "/system/tee/lib64/hw".into(),
++        "/system/lib64".into(),
++    ];
++    let qseecomd = Started {
++        service: Service {
++            path: QSEECOMD.into(),
++            args: Vec::new(),
++            libraries: libs.clone(),
++            oneshot: false,
++            ready_property: Some(LISTENERS_READY.into()),
++            ready_service: None,
++            registers: Vec::new(),
++            ready_hardware_service: None,
++            when: None,
++            user: Some("root".into()),
++            groups: vec!["root".into(), "drmrpc".into()],
++            capabilities: Vec::new(),
++        },
++        sockets: vec![Socket {
++            name: "notify-topology".into(),
++            kind: SocketKind::Stream,
++            passcred: false,
++            listen: true,
++            mode: 0o660,
++            user: Some("system".into()),
++            group: Some("drmrpc".into()),
++        }],
++        environment: Vec::new(),
++        anew: false,
++    };
++    let hwsm = Started::from(Service {
++        path: HWSERVICEMANAGER.into(),
++        args: Vec::new(),
++        libraries: vec!["/system/lib64".into()],
++        oneshot: false,
++        ready_property: Some(HARDWARE_DIRECTORY_READY.into()),
++        ready_service: None,
++        registers: Vec::new(),
++        ready_hardware_service: None,
++        when: None,
++        user: Some("system".into()),
++        groups: vec!["system".into(), "readproc".into()],
++        capabilities: Vec::new(),
++    });
++    let keymaster = Started::from(Service {
++        path: KEYMASTER.into(),
++        args: Vec::new(),
++        libraries: libs.clone(),
++        oneshot: false,
++        ready_property: None,
++        ready_service: None,
++        registers: Vec::new(),
++        ready_hardware_service: Some("android.hardware.keymaster@4.1::IKeymasterDevice/default".into()),
++        when: None,
++        user: Some("root".into()),
++        groups: vec!["root".into(), "drmrpc".into()],
++        capabilities: Vec::new(),
++    });
++    let compat = Started::from(Service {
++        path: KEYMASTER_COMPAT.into(),
++        args: Vec::new(),
++        libraries: vec!["/system/lib64".into()],
++        oneshot: false,
++        ready_property: Some("skyward.keymaster.compat.ready".into()),
++        ready_service: None,
++        registers: Vec::new(),
++        ready_hardware_service: None,
++        when: None,
++        user: Some("root".into()),
++        groups: vec!["root".into()],
++        capabilities: Vec::new(),
++    });
++    let gatekeeper = Started::from(Service {
++        path: GATEKEEPER.into(),
++        args: Vec::new(),
++        libraries: libs,
++        oneshot: false,
++        ready_property: None,
++        ready_service: None,
++        registers: Vec::new(),
++        ready_hardware_service: Some("android.hardware.gatekeeper@1.0::IGatekeeper/default".into()),
++        when: None,
++        user: Some("root".into()),
++        groups: vec!["root".into(), "drmrpc".into()],
++        capabilities: Vec::new(),
++    });
++    Some(vec![
++        Step::Start(Box::new(qseecomd)),
++        Step::Start(Box::new(hwsm)),
++        Step::Start(Box::new(keymaster)),
++        Step::Start(Box::new(compat)),
++        Step::Start(Box::new(gatekeeper)),
++    ])
++}
++
++/// Provide a libvintf@4.0-compatible (version 2.0) VINTF manifest so recovery's
++/// native `/system/bin/hwservicemanager` can register `keymaster@4.1` and
++/// `gatekeeper@1.0` even when HyperOS 4 / Android 17's `version="7.0"` / `"9.0"`
++/// manifests are mounted on `/vendor` and `/system_ext` (or when `/vendor` is absent).
++fn ensure_vintf_compat() {
++    let dir = Path::new("/skyward/run/tee-vintf");
++    let empty = dir.join("empty");
++    let dev_xml = dir.join("device.xml");
++    let fw_xml = dir.join("framework.xml");
++    let _ = std::fs::create_dir_all(&empty);
++    let _ = std::fs::write(
++        &dev_xml,
++        concat!(
++            "<manifest version=\"2.0\" type=\"device\">\n",
++            "  <hal format=\"hidl\">\n",
++            "    <name>android.hardware.keymaster</name>\n",
++            "    <transport>hwbinder</transport>\n",
++            "    <version>4.1</version>\n",
++            "    <interface><name>IKeymasterDevice</name><instance>default</instance></interface>\n",
++            "  </hal>\n",
++            "  <hal format=\"hidl\">\n",
++            "    <name>android.hardware.gatekeeper</name>\n",
++            "    <transport>hwbinder</transport>\n",
++            "    <version>1.0</version>\n",
++            "    <interface><name>IGatekeeper</name><instance>default</instance></interface>\n",
++            "  </hal>\n",
++            "  <hal format=\"hidl\">\n",
++            "    <name>android.hardware.boot</name>\n",
++            "    <transport>hwbinder</transport>\n",
++            "    <version>1.1</version>\n",
++            "    <interface><name>IBootControl</name><instance>default</instance></interface>\n",
++            "  </hal>\n",
++            "</manifest>\n",
++        ),
++    );
++    let _ = std::fs::write(&fw_xml, "<manifest version=\"2.0\" type=\"framework\"></manifest>\n");
++    #[cfg(unix)]
++    {
++        use std::os::unix::fs::PermissionsExt;
++        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755));
++        let _ = std::fs::set_permissions(&empty, std::fs::Permissions::from_mode(0o755));
++        let _ = std::fs::set_permissions(&dev_xml, std::fs::Permissions::from_mode(0o644));
++        let _ = std::fs::set_permissions(&fw_xml, std::fs::Permissions::from_mode(0o644));
++    }
++    let bind = |src: &Path, dst: &str| {
++        if Path::new(dst).exists() {
++            let _ = std::process::Command::new("/system/bin/mount")
++                .args(["--bind", &src.to_string_lossy(), dst])
++                .status();
++        }
++    };
++    if Path::new("/vendor/etc/vintf/manifest.xml").exists() {
++        bind(&dev_xml, "/vendor/etc/vintf/manifest.xml");
++        bind(&empty, "/vendor/etc/vintf/manifest");
++    } else if std::fs::create_dir_all("/vendor/etc/vintf").is_ok() {
++        let _ = std::fs::copy(&dev_xml, "/vendor/etc/vintf/manifest.xml");
++    }
++    bind(&fw_xml, "/system_ext/etc/vintf/manifest.xml");
++    bind(&empty, "/system_ext/etc/vintf/manifest");
++}
++
+ /// What to do, in order: start the listeners and the openers of the secure
+ /// world, the key service, the directory for hardware services where the
+ /// phone has services of the older kind, and the credential service; on a
+@@ -179,27 +354,40 @@ pub fn steps(phone: &Phone) -> Result<Vec<Step>> {
          }
      }
  
@@ -2141,7 +2328,7 @@ index 33d73a5..3ad7307 100644
 +    }
  
      let (credentials, credentials_kind) = offered(phone, CREDENTIALS).context("the phone describes no credential service")?;
-     let (boot, boot_kind) = offered(phone, BOOT).context("the phone describes no boot control")?;
+-    let (boot, boot_kind) = offered(phone, BOOT).context("the phone describes no boot control")?;
 -    if credentials_kind == Kind::Hidl || boot_kind == Kind::Hidl {
 -        let directory = phone
 -            .programs
@@ -2149,7 +2336,8 @@ index 33d73a5..3ad7307 100644
 -            .find(|p| p.name == HARDWARE_DIRECTORY && phone.carries(p))
 -            .context("the phone has hardware services of the older kind, and no directory for them among the programs its scripts name")?;
 -        start(&mut out, started(phone, directory, Ready::Property(HARDWARE_DIRECTORY_READY), Vec::new()));
-+    if !legacy_keys && (credentials_kind == Kind::Hidl || boot_kind == Kind::Hidl) {
++    let boot = offered(phone, BOOT);
++    if !legacy_keys && (credentials_kind == Kind::Hidl || boot.as_ref().is_some_and(|(_, k)| *k == Kind::Hidl)) {
 +        start(&mut out, hardware_directory(phone)?);
      }
      let ready = |name: String, kind: Kind| match kind {
@@ -2162,7 +2350,18 @@ index 33d73a5..3ad7307 100644
      let registers = besides(phone, program, &credentials, alone);
      start(&mut out, started(phone, program, ready(credentials, credentials_kind), registers));
  
-@@ -195,6 +210,13 @@ pub fn steps(phone: &Phone) -> Result<Vec<Step>> {
+@@ -207,12 +395,21 @@ pub fn steps(phone: &Phone) -> Result<Vec<Step>> {
+         out.extend(weaver(phone)?);
+     }
+ 
+-    let program = behind(phone, "the boot control", &boot, |file| file.starts_with(BOOT.0))?;
+-    let registers = besides(phone, program, &boot, alone);
+-    start(&mut out, started(phone, program, ready(boot, boot_kind), registers));
++    if let Some((boot, boot_kind)) = boot {
++        let program = behind(phone, "the boot control", &boot, |file| file.starts_with(BOOT.0))?;
++        let registers = besides(phone, program, &boot, alone);
++        start(&mut out, started(phone, program, ready(boot, boot_kind), registers));
++    }
      Ok(out)
  }
  
@@ -2897,7 +3096,7 @@ index 0000000..98a21d9
 +    </hal>
 +</manifest>
 diff --git a/crates/skyward-sys/src/ueventd.rs b/crates/skyward-sys/src/ueventd.rs
-index b46f2eb..cf6781c 100644
+index c2e51de..45fa85d 100644
 --- a/crates/skyward-sys/src/ueventd.rs
 +++ b/crates/skyward-sys/src/ueventd.rs
 @@ -2,14 +2,14 @@ use std::collections::HashMap;
@@ -2928,7 +3127,7 @@ index b46f2eb..cf6781c 100644
      ("wakelock", 3010),
      ("uhid", 3011),
 diff --git a/crates/skyward-ui/examples/frames.rs b/crates/skyward-ui/examples/frames.rs
-index 5bd3aee..82f77cd 100644
+index 66ce6f9..857a2d1 100644
 --- a/crates/skyward-ui/examples/frames.rs
 +++ b/crates/skyward-ui/examples/frames.rs
 @@ -339,6 +339,7 @@ fn info() -> DeviceInfo {
@@ -2937,10 +3136,10 @@ index 5bd3aee..82f77cd 100644
          codename: "ishtar".into(),
 +        maintainer: None,
          soc: None,
-         cpu: Cpu { cores: 8, max_khz: Some(3_187_200) },
-         ram_kib: 15_556_972,
+         cpu: Some(Cpu { cores: 8, max_khz: Some(3_187_200) }),
+         ram_kib: Some(15_556_972),
 diff --git a/crates/skyward-ui/src/app/act.rs b/crates/skyward-ui/src/app/act.rs
-index 1033f0c..c5b90ef 100644
+index 71da674..513b6d2 100644
 --- a/crates/skyward-ui/src/app/act.rs
 +++ b/crates/skyward-ui/src/app/act.rs
 @@ -21,6 +21,28 @@ impl App {
@@ -2964,15 +3163,15 @@ index 1033f0c..c5b90ef 100644
 +                    return Vec::new();
 +                }
 +                if !self.state.data.storage_open() {
-+                    self.say(l.pick(["请先打开内部存储，以保存 boot 备份", "請先開啟內部儲存空間，以儲存 boot 備份", "Open internal storage first to save the boot backup"]), now);
++                    self.say(l.among("请先打开内部存储，以保存 boot 备份", "請先開啟內部儲存空間，以儲存 boot 備份", "Open internal storage first to save the boot backup"), now);
 +                    return Vec::new();
 +                }
 +                return self.install_opened("/system/etc/skyward/boot-installer.zip".into(), 0, now);
 +            }
              Action::OpenData => return self.open_data(),
              Action::Skip => {
-                 self.leave(true);
-@@ -478,6 +500,13 @@ impl App {
+                 if self.stack.len() > self.min_stack() {
+@@ -584,6 +606,13 @@ impl App {
                  self.state.adding.as_mut().expect("the protections open on the page that adds a network").choosing = false;
                  self.refresh();
              }
@@ -2986,16 +3185,16 @@ index 1033f0c..c5b90ef 100644
              // Asking takes a network, which the WLAN page joins.
              Action::CheckUpdate => {
                  if !self.state.online() {
-@@ -573,6 +602,8 @@ impl App {
-             Screen::Decrypt => &mut self.state.code,
-             Screen::Rename => &mut self.state.new_name,
+@@ -680,6 +709,8 @@ impl App {
+             Screen::Editor => return self.state.editor.as_mut().and_then(Editor::bar_field),
+             Screen::Rename | Screen::NewFolder | Screen::NewFile => &mut self.state.new_name,
              Screen::WlanPassword => &mut self.state.password,
 +            Screen::BrowserInput => &mut self.state.browser.input,
 +            Screen::NetworkInput => &mut self.state.network_draft.as_mut().expect("network input").text,
              Screen::WlanAdd => {
                  let a = self.state.adding.as_mut().expect("the page adds a network");
                  match a.field {
-@@ -610,6 +641,8 @@ impl App {
+@@ -743,6 +774,8 @@ impl App {
              }
              Cap::Show(layer) => self.state.layer = layer,
              Cap::Enter => match self.screen() {
@@ -3006,7 +3205,7 @@ index 1033f0c..c5b90ef 100644
                          return self.act(Action::Open(first.screen), now);
 diff --git a/crates/skyward-ui/src/app/browser.rs b/crates/skyward-ui/src/app/browser.rs
 new file mode 100644
-index 0000000..a724ab6
+index 0000000..355524c
 --- /dev/null
 +++ b/crates/skyward-ui/src/app/browser.rs
 @@ -0,0 +1,132 @@
@@ -3048,7 +3247,7 @@ index 0000000..a724ab6
 +    pub back: bool, pub forward: bool, pub download: String,
 +    pub frame: Option<Arc<BrowserPixels>>,
 +    pub install: Option<BrowserInstall>,
-+    pub edit: BrowserEdit, pub input: String,
++    pub edit: BrowserEdit, pub input: Line,
 +    finger: Option<(f32, f32)>,
 +}
 +impl std::fmt::Debug for BrowserState {
@@ -3079,18 +3278,18 @@ index 0000000..a724ab6
 +        if self.screen() == Screen::Browser { self.edit_browser(BrowserEdit::Field { secret }, text); }
 +    }
 +    pub(super) fn edit_browser(&mut self, edit: BrowserEdit, text: String) {
-+        self.state.browser.input = if edit == BrowserEdit::Address { self.state.browser.url.clone().strip_prefix("file:").map_or_else(|| self.state.browser.url.clone(), |_| String::new()) } else { text };
++        self.state.browser.input = Line::from(if edit == BrowserEdit::Address { self.state.browser.url.clone().strip_prefix("file:").map_or_else(|| self.state.browser.url.clone(), |_| String::new()) } else { text });
 +        self.state.browser.edit = edit;
 +        self.state.layer = Layer::Letters;
 +        self.open(Screen::BrowserInput);
 +    }
 +    pub(super) fn submit_browser(&mut self, now: u64) -> Vec<Effect> {
 +        let command = match self.state.browser.edit {
-+            BrowserEdit::Address => match browser_url(&self.state.browser.input) {
++            BrowserEdit::Address => match browser_url(self.state.browser.input.as_str()) {
 +                Some(url) => BrowserCommand::Navigate { url },
-+                None => { self.say(self.state.lang.pick(["请输入 HTTP 或 HTTPS 网址", "請輸入 HTTP 或 HTTPS 網址", "Enter an HTTP or HTTPS address"]), now); return Vec::new(); }
++                None => { self.say(self.state.lang.among("请输入 HTTP 或 HTTPS 网址", "請輸入 HTTP 或 HTTPS 網址", "Enter an HTTP or HTTPS address"), now); return Vec::new(); }
 +            },
-+            BrowserEdit::Field { .. } => BrowserCommand::Text { text: std::mem::take(&mut self.state.browser.input) },
++            BrowserEdit::Field { .. } => BrowserCommand::Text { text: std::mem::take(&mut self.state.browser.input).as_str().to_owned() },
 +        };
 +        let mut effects = self.back(now);
 +        effects.push(Effect::Browser(command));
@@ -3104,9 +3303,9 @@ index 0000000..a724ab6
 +        let size = self.state.browser.frame.as_ref().map(|p| (p.w as f32, p.h as f32));
 +        let size = size?;
 +        let (phase, x, y) = match ev {
-+            Touch::Down(x,y) if rect.contains(x,y) => { self.state.browser.finger = Some((x,y)); (0,x,y) },
-+            Touch::Move(x,y) if self.state.browser.finger.is_some() => { self.state.browser.finger = Some((x,y)); (1,x,y) },
-+            Touch::Up => { let (x,y) = self.state.browser.finger.take()?; (2,x,y) },
++            Touch::Down(_, x, y) if rect.contains(x, y) => { self.state.browser.finger = Some((x, y)); (0, x, y) },
++            Touch::Move(_, x, y) if self.state.browser.finger.is_some() => { self.state.browser.finger = Some((x, y)); (1, x, y) },
++            Touch::Up(_) => { let (x, y) = self.state.browser.finger.take()?; (2, x, y) },
 +            _ => return None,
 +        };
 +        Some(vec![Effect::Browser(BrowserCommand::Touch { phase, x: (x-rect.x)*size.0/rect.w, y: (y-rect.y)*size.1/rect.h })])
@@ -3143,22 +3342,22 @@ index 0000000..a724ab6
 +    }
 +}
 diff --git a/crates/skyward-ui/src/app/input.rs b/crates/skyward-ui/src/app/input.rs
-index 9fe100d..eb79f5b 100644
+index 9dd133f..aa0679d 100644
 --- a/crates/skyward-ui/src/app/input.rs
 +++ b/crates/skyward-ui/src/app/input.rs
-@@ -38,6 +38,7 @@ impl App {
+@@ -96,6 +96,7 @@ impl App {
              self.end_turn();
          }
          self.stir(now);
 +        if let Some(effects) = self.browser_touch(ev) { return effects; }
-         let t = self.theme();
-         let m = t.m;
-         let (slop, edge) = (m.dp(8.0), m.dp(20.0));
+         self.keep_keys_of_page();
+         // The page follows the first finger to come down off the keys; any
+         // other finger only types.
 diff --git a/crates/skyward-ui/src/app/install.rs b/crates/skyward-ui/src/app/install.rs
-index ffb4f84..554c512 100644
+index 8c68ff1..a65b9db 100644
 --- a/crates/skyward-ui/src/app/install.rs
 +++ b/crates/skyward-ui/src/app/install.rs
-@@ -317,6 +317,20 @@ mod tests {
+@@ -361,6 +361,20 @@ mod tests {
      use crate::app::testing::*;
      use skyward_install::Failure;
  
@@ -3180,18 +3379,18 @@ index ffb4f84..554c512 100644
      fn leaving_while_waiting_cancels_and_the_end_clears_it() {
          let (f, i) = (fonts(), info());
 diff --git a/crates/skyward-ui/src/app/mod.rs b/crates/skyward-ui/src/app/mod.rs
-index c05e99f..c70eddb 100644
+index c3382b9..2aa4a95 100644
 --- a/crates/skyward-ui/src/app/mod.rs
 +++ b/crates/skyward-ui/src/app/mod.rs
-@@ -35,6 +35,7 @@ use skyward_vab::{BootSlots, Hold, Slot, SnapshotState, Standing};
+@@ -39,6 +39,7 @@ use std::collections::BTreeSet;
  
  mod act;
  mod backup;
 +mod browser;
+ mod brightness;
  mod decrypt;
  mod draw;
- mod entry;
-@@ -45,6 +46,7 @@ mod install;
+@@ -51,6 +52,7 @@ mod install;
  mod keys;
  mod manager;
  mod mount;
@@ -3199,15 +3398,15 @@ index c05e99f..c70eddb 100644
  mod nav;
  mod power;
  mod prefs;
-@@ -62,6 +64,7 @@ mod wipe;
+@@ -70,6 +72,7 @@ mod wipe;
  mod wlan;
  
  pub use backup::*;
 +pub use browser::*;
+ pub use brightness::*;
  pub use decrypt::*;
  pub use entry::*;
- pub use filesystem::*;
-@@ -69,6 +72,7 @@ pub use frame::*;
+@@ -78,6 +81,7 @@ pub use frame::*;
  pub use install::*;
  pub use manager::*;
  pub use mount::*;
@@ -3215,7 +3414,7 @@ index c05e99f..c70eddb 100644
  pub use prefs::*;
  pub use reboot::*;
  pub use relabel::*;
-@@ -186,6 +190,12 @@ pub enum Screen {
+@@ -218,6 +222,12 @@ pub enum Screen {
      /// A network added by hand: its name, how it is protected and its
      /// password, typed on the screen's keyboard.
      WlanAdd,
@@ -3228,7 +3427,7 @@ index c05e99f..c70eddb 100644
  }
  
  #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-@@ -229,6 +239,14 @@ pub enum Confirm {
+@@ -266,6 +276,14 @@ pub enum Confirm {
  #[derive(Clone, Copy, Debug, PartialEq)]
  pub enum Action {
      Open(Screen),
@@ -3243,7 +3442,7 @@ index c05e99f..c70eddb 100644
      /// Leave the decrypt page for the page it was opened from; the page
      /// the recovery started on, for the home page without keeping it
      /// behind.
-@@ -325,6 +343,8 @@ pub enum Action {
+@@ -392,6 +410,8 @@ pub enum Action {
      EditEntry,
      /// Install the file the file page shows.
      InstallEntry,
@@ -3251,8 +3450,8 @@ index c05e99f..c70eddb 100644
 +    InstallBoot,
      /// Write the file the editor page shows as it now stands.
      SaveText,
-     /// Open the page of the permissions of the entry the file page shows.
-@@ -367,6 +387,10 @@ pub enum Action {
+     /// Leave the file the editor shows with its changes not saved: after
+@@ -450,6 +470,10 @@ pub enum Action {
      PickSecurity(Security),
      /// Close the list open over the page, choosing nothing.
      CloseChoices,
@@ -3263,7 +3462,7 @@ index c05e99f..c70eddb 100644
      /// Ask the update server for the newest system.
      CheckUpdate,
      /// Download the newest system's full package, or carry on downloading
-@@ -415,6 +439,7 @@ pub enum Shot {
+@@ -521,6 +545,7 @@ pub enum HapticScene {
  /// Work the runtime carries out on the UI's behalf.
  #[derive(Clone, Debug, PartialEq)]
  pub enum Effect {
@@ -3271,26 +3470,71 @@ index c05e99f..c70eddb 100644
      Reboot(Target),
      /// A short tap of the vibration motor.
      Haptic,
-@@ -571,6 +596,7 @@ pub enum Effect {
-     ScanWlan,
-     JoinWlan { ssid: Vec<u8>, name: String, security: Security, password: Secret },
+@@ -704,6 +729,7 @@ pub enum Effect {
+     /// with comes back with [`App::wlan_joined`].
+     JoinWlan { ssid: Vec<u8>, name: String, security: Security, password: Secret, hidden: bool },
      LeaveWlan,
 +    NetworkSettings(skyward_net::network::Settings),
      /// Ask the update server for the newest system, telling what it
      /// answered with [`App::update_checked`].
      CheckUpdate,
+@@ -1596,6 +1622,44 @@ impl App {
+         self.refresh();
+     }
+ 
++    /// Resize the UI canvas at runtime (e.g. when the tablet rotates between
++    /// landscape split-pane and portrait single-pane).
++    pub fn resize(&mut self, w: u32, h: u32) {
++        if (self.w, self.h) == (w, h) {
++            self.dirty = true;
++            return;
++        }
++        self.w = w;
++        self.h = h;
++        let want_split = crate::theme::is_split(w, h, self.px_per_dp);
++        match (self.split.is_some(), want_split) {
++            (false, true) => {
++                self.split = Some(split::Split::new(w, h, self.px_per_dp));
++                if self.stack.len() == 1 && self.stack[0].0 == Screen::Home {
++                    self.stack.push((Screen::About, 0.0, Focus::Unset));
++                }
++            }
++            (true, false) => {
++                self.split = None;
++                if self.stack.len() == 2 && self.stack[0].0 == Screen::Home && self.stack[1].0 == Screen::About {
++                    self.stack.pop();
++                }
++            }
++            (true, true) => {
++                self.split = Some(split::Split::new(w, h, self.px_per_dp));
++            }
++            (false, false) => {}
++        }
++        self.reset_split_caches();
++        self.frame = None;
++        self.spots = None;
++        self.row_press = None;
++        self.row_art = None;
++        self.drag = Drag::Idle;
++        self.finger = None;
++        self.dirty = true;
++    }
++
+     /// The screen's corners are rounded to `radius` pixels: so are the
+     /// leading corners of a page sliding over another.
+     pub fn set_screen_corners(&mut self, radius: f32) {
 diff --git a/crates/skyward-ui/src/app/nav.rs b/crates/skyward-ui/src/app/nav.rs
-index 94a7f80..4b186d1 100644
+index 2759fda..714eedc 100644
 --- a/crates/skyward-ui/src/app/nav.rs
 +++ b/crates/skyward-ui/src/app/nav.rs
-@@ -89,6 +89,17 @@ impl App {
-         }
-         let left = self.screen();
-         match left {
+@@ -146,6 +146,17 @@ impl App {
+     pub(super) fn try_leave(&mut self, screen: Screen, climb: bool, now: u64, fx: &mut Vec<Effect>) -> bool {
+         let l = self.state.lang;
+         match screen {
 +            Screen::Browser => {
 +                if self.state.browser.install.is_some() {
-+                    self.say(l.pick(["请等待组件安装完成，或先取消安装", "請等待元件安裝完成，或先取消安裝", "Wait for installation to finish, or cancel it first"]), now);
-+                    return fx;
++                    self.say(l.among("请等待组件安装完成，或先取消安装", "請等待元件安裝完成，或先取消安裝", "Wait for installation to finish, or cancel it first"), now);
++                    return false;
 +                }
 +                self.state.browser.running = false;
 +                self.state.browser.frame = None;
@@ -3301,7 +3545,7 @@ index 94a7f80..4b186d1 100644
              Screen::Mount => self.state.mount_failure = None,
              // A slot picked and not switched to is put down.
              Screen::Slot => self.state.next_slot = None,
-@@ -138,6 +149,13 @@ impl App {
+@@ -226,6 +237,13 @@ impl App {
                  self.state.password.clear();
              }
              Screen::WlanNetwork => self.state.details = None,
@@ -3314,8 +3558,8 @@ index 94a7f80..4b186d1 100644
 +            }
              // A list open over the page closes first.
              Screen::WlanAdd => {
-                 if let Some(a) = self.state.adding.as_mut().filter(|a| a.choosing) {
-@@ -284,6 +302,15 @@ impl App {
+                 if climb && let Some(a) = self.state.adding.as_mut().filter(|a| a.choosing) {
+@@ -358,6 +376,15 @@ impl App {
      /// how it learns which control a user's screen lock is answered with.
      pub(super) fn arrive_at(&mut self, s: Screen) -> Vec<Effect> {
          match s {
@@ -3333,10 +3577,10 @@ index 94a7f80..4b186d1 100644
              Screen::Slot | Screen::Reboot => vec![Effect::ReadSlots],
 diff --git a/crates/skyward-ui/src/app/network.rs b/crates/skyward-ui/src/app/network.rs
 new file mode 100644
-index 0000000..1a7302a
+index 0000000..0b9b4d9
 --- /dev/null
 +++ b/crates/skyward-ui/src/app/network.rs
-@@ -0,0 +1,283 @@
+@@ -0,0 +1,285 @@
 +//! Editing proxy and DNS preferences before applying them together.
 +
 +use super::*;
@@ -3354,14 +3598,15 @@ index 0000000..1a7302a
 +
 +impl NetworkField {
 +    pub fn title(self, l: Lang) -> &'static str {
-+        l.pick(match self {
++        let t = match self {
 +            Self::ProxyServer => ["代理服务器", "代理伺服器", "Proxy server"],
 +            Self::ProxyPort => ["端口", "連接埠", "Port"],
 +            Self::ProxyUsername => ["用户名", "使用者名稱", "Username"],
 +            Self::ProxyPassword => ["代理密码", "代理密碼", "Proxy password"],
 +            Self::DnsPrimary => ["首选 DNS", "慣用 DNS", "Primary DNS"],
 +            Self::DnsSecondary => ["备用 DNS", "其他 DNS", "Secondary DNS"],
-+        })
++        };
++        l.among(t[0], t[1], t[2])
 +    }
 +}
 +
@@ -3369,42 +3614,43 @@ index 0000000..1a7302a
 +pub struct NetworkDraft {
 +    pub settings: NetworkSettings,
 +    pub field: Option<NetworkField>,
-+    pub text: String,
++    pub text: Line,
 +}
 +
 +impl std::fmt::Debug for NetworkDraft {
 +    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 +        f.debug_struct("NetworkDraft").field("settings", &self.settings)
-+            .field("field", &self.field).field("text_characters", &self.text.chars().count()).finish()
++            .field("field", &self.field).field("text_characters", &self.text.as_str().chars().count()).finish()
 +    }
 +}
 +
 +pub fn network_error(l: Lang, error: Invalid) -> &'static str {
-+    l.pick(match error {
++    let t = match error {
 +        Invalid::ProxyServer => ["请输入代理服务器的 IP 地址或域名", "請輸入代理伺服器的 IP 位址或網域名稱", "Enter a proxy server IP address or hostname"],
 +        Invalid::ProxyPort => ["端口必须为 1 到 65535", "連接埠必須為 1 到 65535", "Enter a port from 1 to 65535"],
 +        Invalid::ProxyUsername => ["请检查代理用户名和密码", "請檢查代理使用者名稱和密碼", "Check the proxy username and password"],
 +        Invalid::DnsPrimary => ["请输入有效的首选 DNS IP 地址", "請輸入有效的慣用 DNS IP 位址", "Enter a valid primary DNS IP address"],
 +        Invalid::DnsSecondary => ["请输入有效的备用 DNS IP 地址，或留空", "請輸入有效的其他 DNS IP 位址，或留白", "Enter a valid secondary DNS IP address, or leave it empty"],
-+    })
++    };
++    l.among(t[0], t[1], t[2])
 +}
 +
 +impl App {
 +    pub(super) fn network_draft(&mut self) {
-+        self.state.network_draft = Some(NetworkDraft { settings: self.state.network.clone(), field: None, text: String::new() });
++        self.state.network_draft = Some(NetworkDraft { settings: self.state.network.clone(), field: None, text: Line::default() });
 +    }
 +
 +    pub(super) fn edit_network(&mut self, field: NetworkField) {
 +        let draft = self.state.network_draft.as_mut().expect("network preferences page");
 +        draft.field = Some(field);
-+        draft.text = match field {
++        draft.text = Line::from(match field {
 +            NetworkField::ProxyServer => draft.settings.proxy.server.clone(),
 +            NetworkField::ProxyPort => draft.settings.proxy.port.to_string(),
 +            NetworkField::ProxyUsername => draft.settings.proxy.username.clone(),
 +            NetworkField::ProxyPassword => draft.settings.proxy.password.clone(),
 +            NetworkField::DnsPrimary => draft.settings.dns.primary.clone(),
 +            NetworkField::DnsSecondary => draft.settings.dns.secondary.clone(),
-+        };
++        });
 +        self.state.show_password = false;
 +        self.state.layer = match field {
 +            NetworkField::ProxyPort | NetworkField::DnsPrimary | NetworkField::DnsSecondary => Layer::Digits,
@@ -3416,7 +3662,7 @@ index 0000000..1a7302a
 +    pub(super) fn finish_network_input(&mut self, now: u64) -> Vec<Effect> {
 +        let draft = self.state.network_draft.as_mut().expect("network preferences page");
 +        let field = draft.field.expect("network input field");
-+        let text = draft.text.trim().to_string();
++        let text = draft.text.as_str().trim().to_string();
 +        let invalid = match field {
 +            NetworkField::ProxyServer => {
 +                let mut check = draft.settings.clone();
@@ -3430,8 +3676,8 @@ index 0000000..1a7302a
 +                Some(port) => { draft.settings.proxy.port = port; None }
 +                None => Some(Invalid::ProxyPort),
 +            },
-+            NetworkField::ProxyUsername => { draft.settings.proxy.username = draft.text.clone(); None }
-+            NetworkField::ProxyPassword => { draft.settings.proxy.password = draft.text.clone(); None }
++            NetworkField::ProxyUsername => { draft.settings.proxy.username = draft.text.as_str().to_string(); None }
++            NetworkField::ProxyPassword => { draft.settings.proxy.password = draft.text.as_str().to_string(); None }
 +            NetworkField::DnsPrimary | NetworkField::DnsSecondary => {
 +                if field == NetworkField::DnsSecondary && text.is_empty() {
 +                    draft.settings.dns.secondary.clear();
@@ -3620,11 +3866,25 @@ index 0000000..1a7302a
 +        }
 +    }
 +}
+diff --git a/crates/skyward-ui/src/app/split.rs b/crates/skyward-ui/src/app/split.rs
+index 4d90177..33aac28 100644
+--- a/crates/skyward-ui/src/app/split.rs
++++ b/crates/skyward-ui/src/app/split.rs
+@@ -10,7 +10,8 @@ pub(super) fn sidebar_section(screen: Screen, of_restore: bool) -> Option<Screen
+         Screen::Update => Some(Screen::Update),
+         Screen::Slot => Some(Screen::Slot),
+         Screen::Systems => Some(Screen::Systems),
+-        Screen::Wlan | Screen::WlanPassword | Screen::WlanNetwork | Screen::WlanAdd => Some(Screen::Wlan),
++        Screen::Wlan | Screen::WlanPassword | Screen::WlanNetwork | Screen::WlanAdd | Screen::WlanAdvanced | Screen::WlanProxy | Screen::WlanDns | Screen::NetworkInput => Some(Screen::Wlan),
++        Screen::Browser | Screen::BrowserInput => Some(Screen::Browser),
+         Screen::Install | Screen::Choose(_) | Screen::Installing => Some(Screen::Install),
+         Screen::Backup => Some(Screen::Backup),
+         Screen::BackupJob | Screen::BackupName => Some(if of_restore { Screen::Restore } else { Screen::Backup }),
 diff --git a/crates/skyward-ui/src/app/state.rs b/crates/skyward-ui/src/app/state.rs
-index 24de4cc..3b3dd81 100644
+index 5b974ec..3724605 100644
 --- a/crates/skyward-ui/src/app/state.rs
 +++ b/crates/skyward-ui/src/app/state.rs
-@@ -49,6 +49,7 @@ pub struct State {
+@@ -95,6 +95,7 @@ pub struct State {
      /// The phone keeps its recovery in a partition of each slot, which the
      /// install page then offers to keep Skyward in.
      pub recovery_partitions: bool,
@@ -3632,17 +3892,17 @@ index 24de4cc..3b3dd81 100644
      /// Skyward goes back into the recovery partitions an install writes
      /// over.
      pub keep_recovery: bool,
-@@ -158,6 +159,9 @@ pub struct State {
+@@ -227,6 +228,9 @@ pub struct State {
      /// The WLAN, as the runtime last told it; none on a phone whose WLAN the
      /// recovery does not bring up.
      pub wlan: Option<Wlan>,
 +    pub network: skyward_net::network::Settings,
 +    pub network_draft: Option<NetworkDraft>,
 +    pub browser: BrowserState,
-     /// The network the password page is for, and what is typed there.
-     pub joining: Option<Network>,
-     /// The network the details page is of, as it was found.
-@@ -208,6 +212,7 @@ impl Default for State {
+     /// The WLAN's switch as it was last turned, which is kept between
+     /// starts: the WLAN comes on again with the recovery where it was on.
+     pub wlan_on: bool,
+@@ -302,6 +306,7 @@ impl Default for State {
              script_output: Vec::new(),
              check_signature: false,
              recovery_partitions: false,
@@ -3650,17 +3910,17 @@ index 24de4cc..3b3dd81 100644
              keep_recovery: true,
              reflash: None,
              mounts: Ok(Vec::new()),
-@@ -254,6 +259,9 @@ impl Default for State {
+@@ -356,6 +361,9 @@ impl Default for State {
              part_work: None,
              update: Standing::None,
              wlan: None,
 +            network: Default::default(),
 +            network_draft: None,
 +            browser: BrowserState::default(),
-             joining: None,
-             details: None,
-             adding: None,
-@@ -344,7 +352,7 @@ impl State {
+             wlan_on: false,
+             saved: SavedNetworks::default(),
+             left: Vec::new(),
+@@ -543,7 +551,7 @@ impl State {
      /// phone also keeps its recovery in a partition of each slot.
      pub fn offers(&self, screen: Screen) -> bool {
          match screen {
@@ -3670,7 +3930,7 @@ index 24de4cc..3b3dd81 100644
              Screen::Systems => self.dual_boot,
              _ => true,
 diff --git a/crates/skyward-ui/src/app/testing.rs b/crates/skyward-ui/src/app/testing.rs
-index 04d86fa..257e904 100644
+index 0fd3ed1..fb16437 100644
 --- a/crates/skyward-ui/src/app/testing.rs
 +++ b/crates/skyward-ui/src/app/testing.rs
 @@ -18,6 +18,7 @@ pub(super) fn info() -> DeviceInfo {
@@ -3679,13 +3939,13 @@ index 04d86fa..257e904 100644
          codename: "ishtar".into(),
 +        maintainer: None,
          soc: None,
-         cpu: Cpu { cores: 8, max_khz: Some(3_187_200) },
-         ram_kib: 15_556_972,
+         cpu: Some(Cpu { cores: 8, max_khz: Some(3_187_200) }),
+         ram_kib: Some(15_556_972),
 diff --git a/crates/skyward-ui/src/canvas.rs b/crates/skyward-ui/src/canvas.rs
-index 0ac0a6c..f75b77a 100644
+index 3cbdc56..be83658 100644
 --- a/crates/skyward-ui/src/canvas.rs
 +++ b/crates/skyward-ui/src/canvas.rs
-@@ -148,6 +148,22 @@ impl Canvas {
+@@ -217,6 +217,22 @@ impl Canvas {
          Ok(())
      }
  
@@ -3709,18 +3969,19 @@ index 0ac0a6c..f75b77a 100644
      /// canvas holds, which run on from this canvas's last row or up to its
      /// first.
 diff --git a/crates/skyward-ui/src/pages.rs b/crates/skyward-ui/src/pages.rs
-index 1951193..c5bc311 100644
+index 620f82b..523cdee 100644
 --- a/crates/skyward-ui/src/pages.rs
 +++ b/crates/skyward-ui/src/pages.rs
-@@ -1,6 +1,6 @@
+@@ -1,7 +1,7 @@
  use crate::app::{
-     Action, BackupAt, BackupEnd, BackupJob, Check, ClashChoice, Confirm, Damage, Data, Dock, DownloadEnd, EraseStop, Field, FileKind,
--    FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, Pick, Place, Rows, Screen,
-+    FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, NetworkField, Pick, Place, Rows, Screen,
-     SkywardCheck, SkywardEnd, SkywardJob, SkywardStage, Slider, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe, ADDABLE,
-     BACKUP_PARTS, DATA_ERASED, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, SCREEN_OFF, TARGETS, TIME_ZONES, USB_DRIVE_UNREADABLE,
-     USB_DRIVE_WANTED, WIPES, installs, starting,
-@@ -109,6 +109,12 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
+     Action, BackupAt, BackupEnd, BackupField, BackupJob, Check, ClashChoice, Confirm, Damage, Data, Dock, DownloadEnd, EraseStop, Field, FileKind,
+     FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keep, Keys, LeftOut, LeftOutWhy, Log,
+-    Menu, Missing, Part, Pick, Place, Region, Rows,
++    Menu, Missing, NetworkField, Part, Pick, Place, Region, Rows,
+     Screen, SkywardCheck, SkywardEnd, SkywardJob, SkywardStage, Slider, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe,
+     ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, LOGS, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed, slider_place, starting,
+ };
+@@ -118,6 +118,12 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
          Screen::WlanPassword => wlan_password(cx),
          Screen::WlanNetwork => wlan_network(cx),
          Screen::WlanAdd => wlan_add(cx),
@@ -3733,175 +3994,201 @@ index 1951193..c5bc311 100644
      }
  }
  
-@@ -271,6 +277,10 @@ pub fn home(cx: &Ctx) -> Frame {
-         rows.push(Row::new(l.pick(WLAN)).icon(BLUE, Icon::Wlan).trail(Trail::Value(fmt::wlan_value(l, w))));
+@@ -291,6 +297,10 @@ pub fn home_with_active(cx: &Ctx, active: Option<Screen>) -> Frame {
+         rows.push(Row::new(l.pick(texts::page::WLAN)).icon(BLUE, Icon::Wlan).trail(Trail::Value(fmt::wlan_value(l, w))));
          opens.push(Action::Open(Screen::Wlan));
      }
 +    if cx.state.browser.enabled {
-+        rows.push(Row::new(l.pick(browser::TITLE)).icon(BLUE, Icon::Globe));
++        rows.push(Row::new(l.among(browser::TITLE[0], browser::TITLE[1], browser::TITLE[2])).icon(BLUE, Icon::Globe));
 +        opens.push(Action::Open(Screen::Browser));
 +    }
      let starts = systems_value(cx);
      if cx.state.offers(Screen::Systems) {
-         let row = Row::new(l.pick(DUAL_BOOT)).icon(PURPLE, Icon::Systems);
-@@ -576,6 +586,16 @@ fn about_cards(cx: &Ctx, c: &mut Canvas) -> (Vec<Hit>, f32, f32) {
+         let row = Row::new(l.pick(texts::page::DUAL_BOOT)).icon(PURPLE, Icon::Systems);
+@@ -377,14 +387,7 @@ pub fn settings(cx: &Ctx) -> Frame {
+     if let Some(r) = slider.below {
+         out.push(Hit { rect: r, action: Action::Open(Screen::ScreenOff) });
+     }
+-    y = widgets::section(&mut c, t, f, slider.bottom, l.pick(texts::settings::VIBRATION));
+-    let below = Row::new(l.pick(texts::settings::TOUCH_VIBRATION)).trail(Trail::Switch(s.vibrate));
+-    let vibration = widgets::slider_card(&mut c, t, f, y, Caption::Vibrate, l.pick(texts::settings::VIBRATION_INTENSITY), s.vibration, Some(below));
+-    out.push(Hit { rect: vibration.track, action: Action::Slider(Slider::Vibration) });
+-    if let Some(r) = vibration.below {
+-        out.push(Hit { rect: r, action: Action::Toggle(Switch::Vibrate) });
+-    }
+-    y = widgets::section(&mut c, t, f, vibration.bottom, l.pick(texts::settings::GENERAL));
++    y = widgets::section(&mut c, t, f, slider.bottom, l.pick(texts::settings::GENERAL));
+     let general = widgets::list(&mut c, t, f, y, &[
+         Row::new(l.pick(texts::page::LANGUAGE)).icon(BLUE, Icon::Globe).trail(Trail::Value(l.name())),
+         Row::new(l.pick(texts::page::TIME_ZONE)).icon(ORANGE, Icon::Clock).trail(Trail::Value(s.zone_name())),
+@@ -558,6 +561,14 @@ fn about_cards(cx: &Ctx, c: &mut Canvas) -> (Vec<Hit>, f32, f32) {
      let summary = widgets::facts(c, t, f, m.dp(490.7), &facts, &tone);
-     out.push(Hit { rect: summary.rows[1], action: Action::Open(Screen::Specs) });
+     out.push(Hit { rect: summary.rows[link], action: Action::Open(Screen::Specs) });
  
 +    let mut bottom = summary.bottom;
 +    if let Some(maintainer) = &i.maintainer {
-+        let credits = [
-+            Fact { title: l.pick(["设备适配", "裝置適配", "Device maintainer"]), value: maintainer.name.clone(), link: false },
-+            Fact { title: "GitHub", value: maintainer.github.clone(), link: false },
-+            Fact { title: "X", value: maintainer.x.clone(), link: false },
-+        ];
++        let mut credits = vec![Fact { title: l.among("设备适配", "裝置適配", "Device maintainer"), value: maintainer.name.clone(), link: false }];
++        if !maintainer.github.is_empty() { credits.push(Fact { title: "GitHub", value: maintainer.github.clone(), link: false }); }
++        if !maintainer.coolapk.is_empty() { credits.push(Fact { title: l.among("酷安", "酷安", "Coolapk"), value: maintainer.coolapk.clone(), link: false }); }
 +        bottom = widgets::facts(c, t, f, bottom + m.card_gap, &credits, &tone).bottom;
 +    }
 +
-     let processor = soc(l, i).map_or_else(|| fmt::cpu(l, &i.cpu), str::to_string);
-     let mut specs = vec![(l.pick(PROCESSOR), processor), (l.pick(RAM), fmt::ram(i.ram_kib))];
-     if let Some(design) = i.battery.as_ref().and_then(|b| b.design) {
-@@ -587,7 +607,7 @@ fn about_cards(cx: &Ctx, c: &mut Canvas) -> (Vec<Hit>, f32, f32) {
+     let mut specs = Vec::new();
+     if let Some(processor) = soc(l, i).map(str::to_string).or_else(|| i.cpu.as_ref().map(|cpu| fmt::cpu(l, cpu))) {
+         specs.push((l.pick(texts::specs::PROCESSOR), processor));
+@@ -574,7 +585,7 @@ fn about_cards(cx: &Ctx, c: &mut Canvas) -> (Vec<Hit>, f32, f32) {
      if let Some(p) = i.panel {
-         specs.push((l.pick(RESOLUTION), fmt::panel(p)));
+         specs.push((l.pick(texts::specs::RESOLUTION), fmt::panel(p)));
      }
 -    let y = widgets::spec_card(c, t, f, summary.bottom + m.card_gap, &fmt::model_lines(&i.model), &specs, &tone);
 +    let y = widgets::spec_card(c, t, f, bottom + m.card_gap, &fmt::model_lines(&i.model), &specs, &tone);
-     let links = widgets::list_toned(c, t, f, y + m.card_gap, &[Row::new(l.pick(SPECS)), Row::new(l.pick(LOGS))], &tone);
+     let links = widgets::list_toned(c, t, f, y + m.card_gap, &[Row::new(l.pick(texts::page::SPECS)), Row::new(l.pick(texts::page::LOGS))], &tone);
      out.extend(hits(&links.rows, &[Action::Open(Screen::Specs), Action::Open(Screen::Logs)]));
      (out, summary.rows[0].y, links.bottom)
-@@ -938,6 +958,19 @@ pub fn install(cx: &Ctx) -> Frame {
-         ]);
-         y = widgets::footnote(&mut c, t, f, options.bottom, note);
+@@ -930,6 +941,19 @@ pub fn install(cx: &Ctx) -> Frame {
+         out.extend(hits(&options.rows, &[Action::Toggle(Switch::KeepRecovery)]));
+         y = widgets::footnote(&mut c, t, f, options.bottom, l.pick(texts::install::FLASH_SKYWARD_AGAIN_NOTE));
      }
 +    if cx.state.boot_install_available {
 +        let installer = widgets::list(&mut c, t, f, y + t.m.card_gap, &[
-+            Row::new(l.pick(["安装 Skyward 到 boot", "安裝 Skyward 到 boot", "Install Skyward to boot"]))
++            Row::new(l.among("安装 Skyward 到 boot", "安裝 Skyward 到 boot", "Install Skyward to boot"))
 +                .icon(PURPLE, Icon::Shield)
-+                .subtitle(l.pick(["备份当前槽位 boot 后安装，保留现有内核", "備份目前槽位 boot 後安裝，保留現有核心", "Back up the current boot slot and keep its kernel"])),
++                .subtitle(l.among("备份当前槽位 boot 后安装，保留现有内核", "備份目前槽位 boot 後安裝，保留現有核心", "Back up the current boot slot and keep its kernel")),
 +        ]);
 +        out.extend(hits(&installer.rows, &[Action::InstallBoot]));
-+        y = widgets::footnote(&mut c, t, f, installer.bottom, l.pick([
++        y = widgets::footnote(&mut c, t, f, installer.bottom, l.among(
 +            "适用于没有独立 recovery 分区的设备。原始 boot 将保存到内部存储 Skyward/boot-backups；滑动确认后写入当前槽位，完成后可重启到系统或 Recovery。",
 +            "適用於沒有獨立 recovery 分割區的裝置。原始 boot 將儲存到內部儲存空間 Skyward/boot-backups；滑動確認後寫入目前槽位，完成後可重新啟動至系統或 Recovery。",
 +            "For devices with recovery in boot. The original boot is saved in internal storage under Skyward/boot-backups. Slide to confirm writing the current slot, then reboot to system or recovery.",
-+        ]));
++        ));
 +    }
-     Frame::new(t, fit(c, t, y), out, l.pick(["安装", "安裝", "Install"]), top)
+     Frame::new(t, fit(c, t, y), out, l.pick(texts::page::INSTALL), top)
  }
  
-@@ -2880,8 +2913,11 @@ pub fn wlan(cx: &Ctx) -> Frame {
+@@ -2888,8 +2912,11 @@ pub fn wlan(cx: &Ctx) -> Frame {
      let mut out = Vec::new();
      let top = t.m.content_top;
      let on = !matches!(w.power, Power::Off | Power::Failed(_));
--    let switch = widgets::list(&mut c, t, f, top, &[Row::new(l.pick(WLAN)).trail(Trail::Switch(on))]);
+-    let switch = widgets::list(&mut c, t, f, top, &[Row::new(l.pick(texts::page::WLAN)).trail(Trail::Switch(on))]);
 -    out.extend(hits(&switch.rows, &[Action::Toggle(Switch::Wlan)]));
 +    let switch = widgets::list(&mut c, t, f, top, &[
-+        Row::new(l.pick(WLAN)).trail(Trail::Switch(on)),
-+        Row::new(l.pick(network::ADVANCED)),
++        Row::new(l.pick(texts::page::WLAN)).trail(Trail::Switch(on)),
++        Row::new(l.among(network::ADVANCED[0], network::ADVANCED[1], network::ADVANCED[2])),
 +    ]);
 +    out.extend(hits(&switch.rows, &[Action::Toggle(Switch::Wlan), Action::Open(Screen::WlanAdvanced)]));
      let mut y = switch.bottom;
      match &w.power {
-         Power::Off => {
-@@ -4089,3 +4125,5 @@ mod tests {
-         assert_eq!(capitalized(Lang::Hans, "清空 data 分区"), "清空 data 分区");
+         Power::Off => y = widgets::footnote(&mut c, t, f, y, l.pick(texts::wlan::TURN_ON_NOTE)),
+@@ -4204,3 +4231,5 @@ mod tests {
+         assert_eq!((0..2).map(|k| part_state(Lang::Hant, &r, k)).collect::<Vec<_>>(), ["正在還原 50%", "已驗證"]);
      }
  }
 +mod network;
 +mod browser;
 diff --git a/crates/skyward-ui/src/pages/browser.rs b/crates/skyward-ui/src/pages/browser.rs
 new file mode 100644
-index 0000000..d8c805e
+index 0000000..13d866e
 --- /dev/null
 +++ b/crates/skyward-ui/src/pages/browser.rs
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,80 @@
 +use super::*;
 +use crate::app::{browser_viewport, BrowserEdit, BrowserInstall};
-+pub(super) const TITLE: Text = ["浏览器", "瀏覽器", "Browser"];
++pub(super) const TITLE: [&str; 3] = ["浏览器", "瀏覽器", "Browser"];
++fn page_title(l: Lang) -> &'static str { l.among(TITLE[0], TITLE[1], TITLE[2]) }
 +
 +pub(super) fn page(cx: &Ctx) -> Frame {
 +    let (t,f,s,l)=(cx.t,cx.f,&cx.state.browser,cx.state.lang);
 +    let mut c=super::page(cx);
 +    if let Some(stage)=s.install {
 +        let (title,detail,share)=match stage {
-+            BrowserInstall::Locating => (l.pick(["正在获取浏览器组件", "正在取得瀏覽器元件", "Finding browser component"]), l.pick(["连接 GitHub…", "連線 GitHub…", "Connecting to GitHub…"]).to_owned(), None),
++            BrowserInstall::Locating => (l.among("正在获取浏览器组件", "正在取得瀏覽器元件", "Finding browser component"), l.among("连接 GitHub…", "連線 GitHub…", "Connecting to GitHub…").to_owned(), None),
 +            BrowserInstall::Transfer(progress) => {
 +                let (title,detail,share)=super::downloaded(l,progress,0);
 +                let detail=detail.split(" · ").next().unwrap_or(&detail).to_owned();
 +                (title,detail,share)
 +            }
-+            BrowserInstall::Extracting {bytes} => (l.pick(["正在安装浏览器组件", "正在安裝瀏覽器元件", "Installing browser component"]), format!("{} {}",l.pick(["已解包", "已解壓縮", "Extracted"]),fmt::file_size(bytes)), None),
-+            BrowserInstall::Cancelling => (l.pick(["正在取消安装", "正在取消安裝", "Cancelling installation"]), String::new(), None),
++            BrowserInstall::Extracting {bytes} => (l.among("正在安装浏览器组件", "正在安裝瀏覽器元件", "Installing browser component"), format!("{} {}",l.among("已解包", "已解壓縮", "Extracted"),fmt::file_size(bytes)), None),
++            BrowserInstall::Cancelling => (l.among("正在取消安装", "正在取消安裝", "Cancelling installation"), String::new(), None),
 +        };
 +        let y=widgets::progress_card(&mut c,t,f,t.m.content_top,title,&detail,share);
-+        let y=widgets::footnote(&mut c,t,f,y,l.pick(["首次使用将下载并安装浏览器组件，完成后自动打开。", "首次使用將下載並安裝瀏覽器元件，完成後自動開啟。", "The browser component will be downloaded and installed, then the browser will open."]));
++        let y=widgets::footnote(&mut c,t,f,y,l.among("首次使用将下载并安装浏览器组件，完成后自动打开。", "首次使用將下載並安裝瀏覽器元件，完成後自動開啟。", "The browser component will be downloaded and installed, then the browser will open."));
 +        let mut out=Vec::new();
 +        if stage!=BrowserInstall::Cancelling {
-+            let cancel=widgets::list(&mut c,t,f,y+t.m.card_gap,&[Row::new(l.pick(["取消安装", "取消安裝", "Cancel installation"]))]);
++            let cancel=widgets::list(&mut c,t,f,y+t.m.card_gap,&[Row::new(l.among("取消安装", "取消安裝", "Cancel installation"))]);
 +            out.extend(hits(&cancel.rows,&[Action::BrowserCancelInstall]));
 +        }
-+        return Frame::new(t,c,out,l.pick(TITLE),t.m.content_top);
++        return Frame::new(t,c,out,page_title(l),t.m.content_top);
 +    }
 +    if !s.running && let Some(error)=&s.error {
 +        let rows=widgets::list(&mut c,t,f,t.m.content_top,&[
-+            Row::new(l.pick(["浏览器暂不可用", "瀏覽器暫時無法使用", "Browser unavailable"])).subtitle(error).trail(Trail::None),
-+            Row::new(l.pick(["重试", "重試", "Retry"])),
++            Row::new(l.among("浏览器暂不可用", "瀏覽器暫時無法使用", "Browser unavailable")).subtitle(error).trail(Trail::None),
++            Row::new(l.among("重试", "重試", "Retry")),
 +        ]);
-+        return Frame::new(t,c,hits(&rows.rows[1..],&[Action::BrowserReload]),l.pick(TITLE),t.m.content_top);
++        return Frame::new(t,c,hits(&rows.rows[1..],&[Action::BrowserReload]),page_title(l),t.m.content_top);
 +    }
-+    let label=if s.url.is_empty() || s.url.starts_with("file:") { l.pick(["输入网址", "輸入網址", "Enter web address"]) } else { &s.url };
++    let label=if s.url.is_empty() || s.url.starts_with("file:") { l.among("输入网址", "輸入網址", "Enter web address") } else { &s.url };
 +    let address=widgets::list(&mut c,t,f,t.m.content_top,&[Row::new(label).trail(Trail::Arrow)]);
 +    let mut out=hits(&address.rows,&[Action::BrowserAddress]);
 +    let r=browser_viewport(t);
 +    c.fill_rect(r.x,r.y,r.w,r.h,Rgba{r:255,g:255,b:255,a:255});
 +    if let Some(p)=&s.frame { c.image_rgba(r,p.w,p.h,&p.rgba); }
 +    if let Some(error)=&s.error {
-+        let title=l.pick(["网页未能打开", "網頁無法開啟", "Couldn't open the page"]);
-+        let list=widgets::list(&mut c,t,f,r.y+t.m.margin,&[Row::new(title).subtitle(error).trail(Trail::None),Row::new(l.pick(["重试", "重試", "Retry"]))]);
++        let title=l.among("网页未能打开", "網頁無法開啟", "Couldn't open the page");
++        let list=widgets::list(&mut c,t,f,r.y+t.m.margin,&[Row::new(title).subtitle(error).trail(Trail::None),Row::new(l.among("重试", "重試", "Retry"))]);
 +        out.extend(hits(&list.rows[1..],&[Action::BrowserReload]));
 +    } else if s.frame.is_none() {
-+        widgets::list(&mut c,t,f,r.y+t.m.margin,&[Row::new(l.pick(["正在启动浏览器…", "正在啟動瀏覽器…", "Starting browser…"])).trail(Trail::None)]);
++        widgets::list(&mut c,t,f,r.y+t.m.margin,&[Row::new(l.among("正在启动浏览器…", "正在啟動瀏覽器…", "Starting browser…")).trail(Trail::None)]);
 +    }
-+    let note=if !s.download.is_empty() { &s.download } else if s.loading { l.pick(["正在加载…", "正在載入…", "Loading…"]) } else { &s.title };
++    let note=if !s.download.is_empty() { &s.download } else if s.loading { l.among("正在加载…", "正在載入…", "Loading…") } else { &s.title };
 +    // A separate strip keeps progress outside the webpage's touch region.
 +    c.fill_rect(0.0,r.y+r.h,t.m.w as f32,t.m.dp(32.0),t.pal.bg);
 +    c.text(&f.value,note,t.m.margin,r.y+r.h+t.m.dp(22.0),t.m.sub_px,t.pal.subtitle,Some(t.m.w as f32-2.0*t.m.margin));
-+    let labels=[l.pick(["后退", "上一頁", "Back"]),l.pick(["前进", "下一頁", "Forward"]),l.pick(["刷新", "重新整理", "Reload"]),l.pick(["键盘", "鍵盤", "Keyboard"]),l.pick(["下载", "下載", "Downloads"])];
-+    let (canvas,rects)=widgets::dock_bar(t,f,t.pal.bg,&labels);
++    let labels=[
++        (l.among("后退", "上一頁", "Back"), DockButton::Plain),
++        (l.among("前进", "下一頁", "Forward"), DockButton::Plain),
++        (l.among("刷新", "重新整理", "Reload"), DockButton::Plain),
++        (l.among("键盘", "鍵盤", "Keyboard"), DockButton::Plain),
++        (l.among("下载", "下載", "Downloads"), DockButton::Plain),
++    ];
++    let (canvas,rects)=widgets::dock_bar(t,f,t.pal.bg,None,&labels);
 +    let dock=Dock{canvas,hits:hits(&rects,&[Action::BrowserBack,Action::BrowserForward,Action::BrowserReload,Action::BrowserKeyboard,Action::BrowserDownloads])};
 +    let c=c.crop_height(t.m.h.saturating_sub(dock.canvas.h));
-+    Frame{dock:Some(dock),..Frame::new(t,c,out,l.pick(TITLE),t.m.content_top)}
++    Frame{dock:Some(dock),..Frame::new(t,c,out,page_title(l),t.m.content_top)}
 +}
 +
 +pub(super) fn input(cx: &Ctx) -> Frame {
 +    let (t,f,s,l)=(cx.t,cx.f,&cx.state.browser,cx.state.lang);
 +    let address=s.edit==BrowserEdit::Address;
-+    let title=l.pick(if address {["网址", "網址", "Web address"]} else {["网页输入", "網頁輸入", "Page input"]});
++    let title=if address { l.among("网址", "網址", "Web address") } else { l.among("网页输入", "網頁輸入", "Page input") };
 +    let mut c=super::page(cx);
 +    let mut out=Vec::new();
 +    let y=widgets::section_first(&mut c,t,f,t.m.content_top,title);
-+    let text=if matches!(s.edit,BrowserEdit::Field{secret:true}) { "•".repeat(s.input.chars().count()) } else { s.input.clone() };
-+    let(y,caret)=widgets::text_field(&mut c,t,f,y,&text);
-+    let list=widgets::list(&mut c,t,f,y+t.m.card_gap,&[Row::new(l.pick(["清空", "清除", "Clear"]))]);
++    let secret=matches!(s.edit,BrowserEdit::Field{secret:true});
++    let tf=widgets::text_field(&mut c,t,f,y,&s.input,secret);
++    let list=widgets::list(&mut c,t,f,tf.bottom+t.m.card_gap,&[Row::new(l.among("清空", "清除", "Clear"))]);
 +    out.extend(hits(&list.rows,&[Action::BrowserClear]));
-+    keyboard_hits(&mut c,t,f,cx.state,l.pick(if address {["打开", "開啟", "Go"]} else {["完成", "完成", "Done"]}),&mut out);
-+    Frame{caret:Some(caret),..Frame::new(t,c,out,title,t.m.content_top)}
++    let enter=if address { l.among("打开", "開啟", "Go") } else { l.among("完成", "完成", "Done") };
++    keyboard_hits(&mut c,t,f,cx.state,enter,&mut out);
++    Frame{caret:Some(tf.caret),..Frame::new(t,c,out,title,t.m.content_top)}
 +}
 diff --git a/crates/skyward-ui/src/pages/network.rs b/crates/skyward-ui/src/pages/network.rs
 new file mode 100644
-index 0000000..4287761
+index 0000000..f56b687
 --- /dev/null
 +++ b/crates/skyward-ui/src/pages/network.rs
-@@ -0,0 +1,159 @@
+@@ -0,0 +1,164 @@
 +use super::*;
 +use skyward_net::network::ProxyKind;
 +
-+pub(super) const ADVANCED: Text = ["高级网络设置", "進階網路設定", "Advanced network settings"];
-+const PROXY: Text = ["代理", "代理伺服器", "Proxy"];
-+const AUTO: Text = ["自动获取", "自動取得", "Automatic"];
-+const MANUAL: Text = ["手动", "手動", "Manual"];
-+const SAVE: Text = ["保存", "儲存", "Save"];
++pub(super) const ADVANCED: [&str; 3] = ["高级网络设置", "進階網路設定", "Advanced network settings"];
++const PROXY: [&str; 3] = ["代理", "代理伺服器", "Proxy"];
++const AUTO: [&str; 3] = ["自动获取", "自動取得", "Automatic"];
++const MANUAL: [&str; 3] = ["手动", "手動", "Manual"];
++const SAVE: [&str; 3] = ["保存", "儲存", "Save"];
++
++fn pick3(l: Lang, t: [&'static str; 3]) -> &'static str {
++    l.among(t[0], t[1], t[2])
++}
 +
 +fn preview(c: &Canvas, t: &Theme, f: &Fonts, text: &str) -> String {
 +    let m = &t.m;
@@ -3921,32 +4208,32 @@ index 0000000..4287761
 +
 +fn proxy_name(l: Lang, kind: ProxyKind) -> &'static str {
 +    match kind {
-+        ProxyKind::None => l.pick(["无", "無", "None"]),
++        ProxyKind::None => l.among("无", "無", "None"),
 +        ProxyKind::Http => "HTTP CONNECT",
 +        ProxyKind::Socks5 => "SOCKS5",
 +    }
 +}
 +
 +fn save_dock(t: &Theme, f: &Fonts, l: Lang) -> Dock {
-+    let (canvas, rects) = widgets::dock_bar(t, f, files::page(t), &[l.pick(SAVE)]);
++    let (canvas, rects) = widgets::dock_bar(t, f, files::page(t), None, &[(pick3(l, SAVE), DockButton::Accent)]);
 +    Dock { canvas, hits: hits(&rects, &[Action::SaveNetwork]) }
 +}
 +
 +pub(super) fn advanced(cx: &Ctx) -> Frame {
 +    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
 +    let mut c = long_page(cx);
-+    let dns_value = preview(&c, t, f, if s.network.dns.manual { &s.network.dns.primary } else { l.pick(AUTO) });
++    let dns_value = preview(&c, t, f, if s.network.dns.manual { &s.network.dns.primary } else { pick3(l, AUTO) });
 +    let rows = [
-+        Row::new(l.pick(PROXY)).trail(Trail::Value(proxy_name(l, s.network.proxy.kind))),
++        Row::new(pick3(l, PROXY)).trail(Trail::Value(proxy_name(l, s.network.proxy.kind))),
 +        Row::new("DNS").trail(Trail::Value(&dns_value)),
 +    ];
 +    let list = widgets::list(&mut c, t, f, t.m.content_top, &rows);
 +    let out = hits(&list.rows, &[Action::Open(Screen::WlanProxy), Action::Open(Screen::WlanDns)]);
 +    let y = widgets::footnote(&mut c, t, f, list.bottom,
-+        l.pick(["用于 Recovery 的联网检测和下载，保存后对新请求生效。",
++        l.among("用于 Recovery 的联网检测和下载，保存后对新请求生效。",
 +            "用於 Recovery 的連線檢查和下載，儲存後對新要求生效。",
-+            "Used for Recovery connectivity checks and downloads. Saved changes apply to new requests."]));
-+    Frame::new(t, fit(c, t, y), out, l.pick(ADVANCED), t.m.content_top)
++            "Used for Recovery connectivity checks and downloads. Saved changes apply to new requests."));
++    Frame::new(t, fit(c, t, y), out, pick3(l, ADVANCED), t.m.content_top)
 +}
 +
 +pub(super) fn proxy(cx: &Ctx) -> Frame {
@@ -3961,35 +4248,35 @@ index 0000000..4287761
 +    if proxy.kind != ProxyKind::None {
 +        let fields = [NetworkField::ProxyServer, NetworkField::ProxyPort, NetworkField::ProxyUsername, NetworkField::ProxyPassword];
 +        let values = [
-+            if proxy.server.is_empty() { l.pick(["未设置", "尚未設定", "Not set"]).into() } else { proxy.server.clone() },
++            if proxy.server.is_empty() { l.among("未设置", "尚未設定", "Not set").into() } else { proxy.server.clone() },
 +            proxy.port.to_string(),
-+            if proxy.username.is_empty() { l.pick(["可选", "選填", "Optional"]).into() } else { proxy.username.clone() },
-+            if proxy.password.is_empty() { l.pick(["可选", "選填", "Optional"]).into() } else { "•".repeat(proxy.password.chars().count().min(12)) },
++            if proxy.username.is_empty() { l.among("可选", "選填", "Optional").into() } else { proxy.username.clone() },
++            if proxy.password.is_empty() { l.among("可选", "選填", "Optional").into() } else { "•".repeat(proxy.password.chars().count().min(12)) },
 +        ];
 +        let values: Vec<_> = values.iter().map(|value| preview(&c, t, f, value)).collect();
 +        let rows: Vec<Row> = fields.iter().zip(&values).map(|(field, value)| Row::new(field.title(l)).trail(Trail::Value(value))).collect();
 +        let list = widgets::list(&mut c, t, f, y + t.m.card_gap, &rows);
 +        out.extend(hits(&list.rows, &fields.map(Action::EditNetwork)));
 +        y = widgets::footnote(&mut c, t, f, list.bottom,
-+            l.pick(["用户名和密码仅在代理服务器要求认证时填写。", "代理伺服器需要驗證時才填寫使用者名稱和密碼。",
-+                "Enter a username and password when your proxy requires authentication."]));
++            l.among("用户名和密码仅在代理服务器要求认证时填写。", "代理伺服器需要驗證時才填寫使用者名稱和密碼。",
++                "Enter a username and password when your proxy requires authentication."));
 +    }
-+    Frame { dock: Some(save_dock(t, f, l)), ..Frame::new(t, fit(c, t, y), out, l.pick(PROXY), t.m.content_top) }
++    Frame { dock: Some(save_dock(t, f, l)), ..Frame::new(t, fit(c, t, y), out, pick3(l, PROXY), t.m.content_top) }
 +}
 +
 +pub(super) fn dns(cx: &Ctx) -> Frame {
 +    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
 +    let dns = &s.network_draft.as_ref().expect("DNS preferences").settings.dns;
 +    let mut c = long_page(cx);
-+    let rows = [Row::new(l.pick(AUTO)).trail(Trail::Check(!dns.manual)), Row::new(l.pick(MANUAL)).trail(Trail::Check(dns.manual))];
++    let rows = [Row::new(pick3(l, AUTO)).trail(Trail::Check(!dns.manual)), Row::new(pick3(l, MANUAL)).trail(Trail::Check(dns.manual))];
 +    let list = widgets::list(&mut c, t, f, t.m.content_top, &rows);
 +    let mut out = hits(&list.rows, &[Action::ManualDns(false), Action::ManualDns(true)]);
 +    let mut y = list.bottom;
 +    if dns.manual {
 +        let fields = [NetworkField::DnsPrimary, NetworkField::DnsSecondary];
 +        let values = [
-+            if dns.primary.is_empty() { l.pick(["未设置", "尚未設定", "Not set"]).into() } else { dns.primary.clone() },
-+            if dns.secondary.is_empty() { l.pick(["可选", "選填", "Optional"]).into() } else { dns.secondary.clone() },
++            if dns.primary.is_empty() { l.among("未设置", "尚未設定", "Not set").into() } else { dns.primary.clone() },
++            if dns.secondary.is_empty() { l.among("可选", "選填", "Optional").into() } else { dns.secondary.clone() },
 +        ];
 +        let values: Vec<_> = values.iter().map(|value| preview(&c, t, f, value)).collect();
 +        let rows: Vec<Row> = fields.iter().zip(&values).map(|(field, value)| Row::new(field.title(l)).trail(Trail::Value(value))).collect();
@@ -3997,10 +4284,10 @@ index 0000000..4287761
 +        out.extend(hits(&list.rows, &fields.map(Action::EditNetwork)));
 +        y = list.bottom;
 +    }
-+    y = widgets::footnote(&mut c, t, f, y, l.pick([
++    y = widgets::footnote(&mut c, t, f, y, l.among(
 +        "自动获取使用当前网络分配的 DNS。手动设置支持 IPv4 和 IPv6 服务器地址。",
 +        "自動取得會使用目前網路分配的 DNS。手動設定支援 IPv4 和 IPv6 伺服器位址。",
-+        "Automatic uses DNS servers supplied by the network. Manual accepts IPv4 and IPv6 server addresses."]));
++        "Automatic uses DNS servers supplied by the network. Manual accepts IPv4 and IPv6 server addresses."));
 +    Frame { dock: Some(save_dock(t, f, l)), ..Frame::new(t, fit(c, t, y), out, "DNS", t.m.content_top) }
 +}
 +
@@ -4012,14 +4299,15 @@ index 0000000..4287761
 +    let mut out = Vec::new();
 +    let y = widgets::section_first(&mut c, t, f, t.m.content_top, field.title(l));
 +    let password = field == NetworkField::ProxyPassword;
-+    let shown = if password && !s.show_password { "•".repeat(draft.text.chars().count()) } else { draft.text.clone() };
-+    let (mut y, caret) = widgets::text_field(&mut c, t, f, y, &shown);
++    let tf = widgets::text_field(&mut c, t, f, y, &draft.text, password && !s.show_password);
++    let mut y = tf.bottom;
++    let caret = tf.caret;
 +    if password {
-+        let list = widgets::list(&mut c, t, f, y + t.m.card_gap, &[Row::new(l.pick(SHOW_PASSWORD)).trail(Trail::Switch(s.show_password))]);
++        let list = widgets::list(&mut c, t, f, y + t.m.card_gap, &[Row::new(l.pick(texts::wlan::SHOW_PASSWORD)).trail(Trail::Switch(s.show_password))]);
 +        out.extend(hits(&list.rows, &[Action::Toggle(Switch::ShowPassword)]));
 +        y = list.bottom;
 +    }
-+    let hint = l.pick(match field {
++    let hint = pick3(l, match field {
 +        NetworkField::ProxyServer => ["例如 192.168.1.2 或 proxy.example.com", "例如 192.168.1.2 或 proxy.example.com", "For example, 192.168.1.2 or proxy.example.com"],
 +        NetworkField::ProxyPort => ["有效范围为 1 到 65535", "有效範圍為 1 到 65535", "Valid ports range from 1 to 65535"],
 +        NetworkField::ProxyUsername | NetworkField::ProxyPassword => ["代理服务器要求认证时填写", "代理伺服器需要驗證時填寫", "Use when the proxy requires authentication"],
@@ -4027,7 +4315,7 @@ index 0000000..4287761
 +        NetworkField::DnsSecondary => ["可留空；首选服务器无法响应时使用", "可以留白；慣用伺服器無回應時使用", "Optional; used when the primary server cannot answer"],
 +    });
 +    widgets::footnote(&mut c, t, f, y, hint);
-+    keyboard_hits(&mut c, t, f, s, l.pick(["完成", "完成", "Done"]), &mut out);
++    keyboard_hits(&mut c, t, f, s, l.among("完成", "完成", "Done"), &mut out);
 +    Frame { caret: Some(caret), ..Frame::new(t, c, out, field.title(l), t.m.content_top) }
 +}
 +
@@ -4054,24 +4342,42 @@ index 0000000..4287761
 +    }
 +}
 diff --git a/crates/skyward-ui/src/search.rs b/crates/skyward-ui/src/search.rs
-index 85bf8b2..4756c10 100644
+index 6944322..bb681cb 100644
 --- a/crates/skyward-ui/src/search.rs
 +++ b/crates/skyward-ui/src/search.rs
-@@ -115,6 +115,9 @@ pub const ENTRIES: &[Entry] = &[
+@@ -67,8 +67,6 @@ pub const ENTRIES: &[Entry] = &[
+     entry(texts::settings::DARK_MODE, SETTINGS, Screen::Settings, keys::DARK_MODE),
+     entry(texts::settings::SCREEN_BRIGHTNESS, SETTINGS, Screen::Settings, keys::BRIGHTNESS),
+     entry(page::SCREEN_TIMEOUT, SETTINGS, Screen::ScreenOff, keys::SCREEN_TIMEOUT),
+-    entry(texts::settings::VIBRATION_INTENSITY, SETTINGS, Screen::Settings, keys::VIBRATION_INTENSITY),
+-    entry(texts::settings::TOUCH_VIBRATION, SETTINGS, Screen::Settings, keys::TOUCH_VIBRATION),
+     entry(texts::settings::FILE_TRANSFER, SETTINGS, Screen::Settings, keys::FILE_TRANSFER),
+     entry(texts::settings::ADB, SETTINGS, Screen::Settings, keys::ADB),
+     entry(page::LANGUAGE, SETTINGS, Screen::Language, keys::LANGUAGE),
+@@ -97,8 +95,18 @@ pub const ENTRIES: &[Entry] = &[
      partition("vendor_dlkm", MOUNT, Screen::Mount),
      partition("system_dlkm", MOUNT, Screen::Mount),
      partition("odm_dlkm", MOUNT, Screen::Mount),
-+    entry(["高级网络设置", "進階網路設定", "Advanced network settings"], ["WLAN", "Wi-Fi", "Wi-Fi"], Screen::WlanAdvanced, &["gaojiwangluo", "gjwl", "network"]),
-+    entry(["代理", "代理伺服器", "Proxy"], ["WLAN", "Wi-Fi", "Wi-Fi"], Screen::WlanProxy, &["daili", "dl", "proxy", "socks", "socks5"]),
-+    entry(["DNS", "DNS", "DNS"], ["WLAN", "Wi-Fi", "Wi-Fi"], Screen::WlanDns, &["dns", "yumingjiexi", "ymjx"]),
++    entry(three("高级网络设置", "進階網路設定", "Advanced network settings"), texts::page::WLAN, Screen::WlanAdvanced, three("gaojiwangluo gjwl network", "gaojiwangluo gjwl network", "network proxy dns")),
++    entry(three("代理", "代理伺服器", "Proxy"), texts::page::WLAN, Screen::WlanProxy, three("daili dl proxy socks socks5", "daili dl proxy socks socks5", "proxy socks socks5")),
++    entry(crate::lang::same("DNS"), texts::page::WLAN, Screen::WlanDns, three("dns yumingjiexi ymjx", "dns yumingjiexi ymjx", "dns")),
  ];
  
++const fn three(hans: &'static str, hant: &'static str, en: &'static str) -> Text {
++    let mut out = [en; Lang::COUNT];
++    out[Lang::Hans as usize] = hans;
++    out[Lang::Hant as usize] = hant;
++    out
++}
++
  /// The entries `query` finds, best first: a title in `l` holding it, then a
+ /// key starting with it, then a key holding it. The keys are those of `l`
+ /// and the English ones.
 diff --git a/crates/skyward-ui/src/settings.rs b/crates/skyward-ui/src/settings.rs
-index 294515b..d8123e3 100644
+index a8231e4..e18304b 100644
 --- a/crates/skyward-ui/src/settings.rs
 +++ b/crates/skyward-ui/src/settings.rs
-@@ -52,6 +52,7 @@ pub struct Settings {
+@@ -64,6 +64,7 @@ pub struct Settings {
      pub install: Install,
      pub backup: Backup,
      pub logs: Logs,
@@ -4079,56 +4385,37 @@ index 294515b..d8123e3 100644
  }
  
  /// The install page's options.
-@@ -138,6 +139,7 @@ impl Settings {
+@@ -156,6 +157,7 @@ impl Settings {
                  verify: state.verify,
              },
-             logs: Logs { kinds: names(&state.logs, &LOGS), to: LOG_PLACES[state.logs_to].to_string() },
+             logs: Logs { skipped: names(&state.logs.map(|on| !on), &LOGS), to: LOG_PLACES[state.logs_to].to_string() },
 +            network: state.network.clone(),
          }
      }
  
-@@ -184,6 +186,9 @@ impl Settings {
-             state.vibration = self.vibration;
-         }
+@@ -208,6 +210,9 @@ impl Settings {
          state.file_transfer = self.file_transfer;
+         state.adb = self.adb;
+         state.wlan_on = self.wlan;
 +        if self.network.validate().is_ok() {
 +            state.network = self.network.clone();
 +        }
          state.check_signature = self.install.check_signature;
          state.keep_recovery = self.install.keep_recovery;
          state.backup = picked(&self.backup.parts, &PARTS);
-@@ -214,7 +219,7 @@ fn picked<const N: usize>(kept: &[String], all: &[&str; N]) -> [bool; N] {
- /// What the settings file held as the recovery started.
- #[derive(Debug, Clone, PartialEq)]
- pub enum Kept {
--    Settings(Settings),
-+    Settings(Box<Settings>),
-     /// No settings: no file, or one that does not read as settings.
-     Nothing,
-     /// Where the file is could not be read; it is left alone this time.
-@@ -246,7 +251,7 @@ pub struct Keeper {
- impl Keeper {
-     pub fn new(kept: &Kept) -> Keeper {
-         let holds = match kept {
--            Kept::Settings(settings) => Some(Some(settings.clone())),
-+            Kept::Settings(settings) => Some(Some(settings.as_ref().clone())),
-             Kept::Nothing => Some(None),
-             Kept::Unreadable => None,
-         };
-@@ -375,7 +380,7 @@ mod tests {
- 
-     #[test]
-     fn changed_settings_are_written_once_they_have_stood_for_a_moment() {
--        let mut keeper = Keeper::new(&Kept::Settings(Settings::default()));
-+        let mut keeper = Keeper::new(&Kept::Settings(Box::new(Settings::default())));
-         assert_eq!(keeper.due(Settings::default(), 0), None, "what the file holds is not written again");
-         let dark = Settings { dark: true, ..Settings::default() };
-         assert_eq!(keeper.due(dark.clone(), 1_000), None);
 diff --git a/crates/skyward-ui/src/surface.rs b/crates/skyward-ui/src/surface.rs
-index ab27c29..626b005 100644
+index ab27c29..fce8dfd 100644
 --- a/crates/skyward-ui/src/surface.rs
 +++ b/crates/skyward-ui/src/surface.rs
-@@ -723,9 +723,14 @@ pub mod kms {
+@@ -510,6 +510,7 @@ pub mod kms {
+         slow: bool,
+         w: u32,
+         h: u32,
++        rotation: u16,
+         order: Order,
+         summary: String,
+     }
+@@ -723,9 +724,14 @@ pub mod kms {
                  spr.as_ref().map(|(_, _, name)| format!(", sub-pixel rendering through {name}")).unwrap_or_default()
              );
              let spr = spr.map(|(id, setup, _)| (id, setup));
@@ -4145,11 +4432,191 @@ index ab27c29..626b005 100644
              };
              let conn = conn.handle();
              let s = KmsSurface {
+@@ -746,6 +752,7 @@ pub mod kms {
+                 slow: false,
+                 w,
+                 h,
++                rotation: 0,
+                 order,
+                 summary,
+             };
+@@ -753,6 +760,13 @@ pub mod kms {
+             Ok(s)
+         }
+ 
++        pub fn set_rotation(&mut self, degrees: u16) {
++            self.rotation = match degrees % 360 {
++                90 | 180 | 270 => degrees % 360,
++                _ => 0,
++            };
++        }
++
+         pub fn describe(&self) -> &str {
+             &self.summary
+         }
+@@ -843,7 +857,11 @@ pub mod kms {
+ 
+     impl Surface for KmsSurface {
+         fn size(&self) -> (u32, u32) {
+-            (self.w, self.h)
++            if self.rotation == 90 || self.rotation == 270 {
++                (self.h, self.w)
++            } else {
++                (self.w, self.h)
++            }
+         }
+ 
+         /// A command-mode panel is sent a frame from one of its TE signals
+@@ -856,22 +874,114 @@ pub mod kms {
+         /// A display turned off comes on again with the frame, in the
+         /// panel's preferred mode, as it first came up.
+         fn present(&mut self, canvas: &Canvas) -> Result<()> {
+-            if (canvas.w, canvas.h) != (self.w, self.h) {
+-                return Err(anyhow!("canvas {}x{} does not match the display {}x{}", canvas.w, canvas.h, self.w, self.h));
++            let (lw, lh) = self.size();
++            if (canvas.w, canvas.h) != (lw, lh) {
++                return Err(anyhow!("canvas {}x{} does not match the display {}x{}", canvas.w, canvas.h, lw, lh));
+             }
+             let order = self.order;
+             let buf = &self.bufs[self.back];
+             let pitch = buffer::Buffer::pitch(&buf.db) as usize;
+-            let row = self.w as usize * 4;
++            let phys_w = self.w as usize;
++            let phys_h = self.h as usize;
+             let dst = unsafe { std::slice::from_raw_parts_mut(buf.map, buf.len) };
+-            for y in 0..self.h as usize {
+-                let src = &canvas.data[y * row..(y + 1) * row];
+-                let out = &mut dst[y * pitch..y * pitch + row];
+-                match order {
+-                    Order::Rgba => out.copy_from_slice(src),
+-                    Order::Bgra => {
+-                        for (o, s) in out.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0) {
+-                            *o = [s[2], s[1], s[0], s[3]];
++            match self.rotation {
++                0 => {
++                    let row = phys_w * 4;
++                    for y in 0..phys_h {
++                        let src = &canvas.data[y * row..(y + 1) * row];
++                        let out = &mut dst[y * pitch..y * pitch + row];
++                        match order {
++                            Order::Rgba => out.copy_from_slice(src),
++                            Order::Bgra => {
++                                for (o, s) in out.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0) {
++                                    *o = [s[2], s[1], s[0], s[3]];
++                                }
++                            }
++                        }
++                    }
++                }
++                270 => {
++                    // Tablet rotated 90° CCW: logical (lx, ly) -> physical (phys_w - 1 - ly, lx).
++                    // 32x32 cache-blocked tiles keep src in L1 and coalesce sequential WC writes to dst.
++                    const TILE: usize = 32;
++                    let log_w = canvas.w as usize;
++                    for py0 in (0..phys_h).step_by(TILE) {
++                        let py1 = (py0 + TILE).min(phys_h);
++                        for px0 in (0..phys_w).step_by(TILE) {
++                            let px1 = (px0 + TILE).min(phys_w);
++                            for py in py0..py1 {
++                                let dst_row = py * pitch;
++                                let lx = py;
++                                for px in px0..px1 {
++                                    let ly = phys_w - 1 - px;
++                                    let si = (ly * log_w + lx) * 4;
++                                    let di = dst_row + px * 4;
++                                    let s = &canvas.data[si..si + 4];
++                                    match order {
++                                        Order::Rgba => dst[di..di + 4].copy_from_slice(s),
++                                        Order::Bgra => {
++                                            dst[di] = s[2];
++                                            dst[di + 1] = s[1];
++                                            dst[di + 2] = s[0];
++                                            dst[di + 3] = s[3];
++                                        }
++                                    }
++                                }
++                            }
++                        }
++                    }
++                }
++                90 => {
++                    // Tablet rotated 90° CW: logical (lx, ly) -> physical (ly, phys_h - 1 - lx).
++                    const TILE: usize = 32;
++                    let log_w = canvas.w as usize;
++                    for py0 in (0..phys_h).step_by(TILE) {
++                        let py1 = (py0 + TILE).min(phys_h);
++                        for px0 in (0..phys_w).step_by(TILE) {
++                            let px1 = (px0 + TILE).min(phys_w);
++                            for py in py0..py1 {
++                                let dst_row = py * pitch;
++                                let lx = phys_h - 1 - py;
++                                for px in px0..px1 {
++                                    let ly = px;
++                                    let si = (ly * log_w + lx) * 4;
++                                    let di = dst_row + px * 4;
++                                    let s = &canvas.data[si..si + 4];
++                                    match order {
++                                        Order::Rgba => dst[di..di + 4].copy_from_slice(s),
++                                        Order::Bgra => {
++                                            dst[di] = s[2];
++                                            dst[di + 1] = s[1];
++                                            dst[di + 2] = s[0];
++                                            dst[di + 3] = s[3];
++                                        }
++                                    }
++                                }
++                            }
++                        }
++                    }
++                }
++                _ => {
++                    // 180° upside-down.
++                    let row = phys_w * 4;
++                    for py in 0..phys_h {
++                        let ly = phys_h - 1 - py;
++                        let src_row = ly * row;
++                        let dst_row = py * pitch;
++                        for px in 0..phys_w {
++                            let lx = phys_w - 1 - px;
++                            let si = src_row + lx * 4;
++                            let di = dst_row + px * 4;
++                            let s = &canvas.data[si..si + 4];
++                            match order {
++                                Order::Rgba => dst[di..di + 4].copy_from_slice(s),
++                                Order::Bgra => {
++                                    dst[di] = s[2];
++                                    dst[di + 1] = s[1];
++                                    dst[di + 2] = s[0];
++                                    dst[di + 3] = s[3];
++                                }
++                            }
+                         }
+                     }
+                 }
+diff --git a/crates/skyward-ui/src/theme.rs b/crates/skyward-ui/src/theme.rs
+index a05c8d0..7d0f2f6 100644
+--- a/crates/skyward-ui/src/theme.rs
++++ b/crates/skyward-ui/src/theme.rs
+@@ -256,10 +256,10 @@ fn metrics(w: u32, h: u32, px_per_dp: f32) -> Metrics {
+         knob: dp(19.3),
+         slider_h: dp(27.5),
+         slider_knob: dp(18.7),
+-        status_x: dp(37.0),
+-        status_right: dp(40.0),
+-        status_bolt_right: dp(36.0),
+-        status_cy: dp(25.7),
++        status_x: dp(20.0),
++        status_right: dp(20.0),
++        status_bolt_right: dp(18.0),
++        status_cy: dp(16.0),
+         status_px: dp(14.1),
+     }
+ }
 diff --git a/crates/skyward-vab/Cargo.toml b/crates/skyward-vab/Cargo.toml
-index ec33686..338395f 100644
+index 724a006..b994d4f 100644
 --- a/crates/skyward-vab/Cargo.toml
 +++ b/crates/skyward-vab/Cargo.toml
-@@ -6,6 +6,7 @@ license.workspace = true
+@@ -9,6 +9,7 @@ workspace = true
  
  [dependencies]
  anyhow = { workspace = true }
@@ -4237,7 +4704,7 @@ index 3813349..f862442 100644
                  // points at.
                  let why = older(c, FIRST, SET_ACTIVE, |m| m.u32(slot.number()), |r| {
 diff --git a/crates/skyward-vab/src/lib.rs b/crates/skyward-vab/src/lib.rs
-index 22b650e..e86efb6 100644
+index 04f0b69..901400c 100644
 --- a/crates/skyward-vab/src/lib.rs
 +++ b/crates/skyward-vab/src/lib.rs
 @@ -6,6 +6,8 @@ use std::path::Path;
@@ -4351,10 +4818,10 @@ index 0000000..1cbe512
 +    }
 +}
 diff --git a/crates/skyward/Cargo.toml b/crates/skyward/Cargo.toml
-index c653811..84242d5 100644
+index 7a1258c..b401833 100644
 --- a/crates/skyward/Cargo.toml
 +++ b/crates/skyward/Cargo.toml
-@@ -9,6 +9,8 @@ name = "skyward"
+@@ -12,6 +12,8 @@ name = "skyward"
  path = "src/main.rs"
  
  [dependencies]
@@ -4365,7 +4832,7 @@ index c653811..84242d5 100644
  skyward-config = { path = "../skyward-config" }
 diff --git a/crates/skyward/src/browser.rs b/crates/skyward/src/browser.rs
 new file mode 100644
-index 0000000..7b5b2de
+index 0000000..809d947
 --- /dev/null
 +++ b/crates/skyward/src/browser.rs
 @@ -0,0 +1,154 @@
@@ -4420,7 +4887,7 @@ index 0000000..7b5b2de
 +                'tries: for _ in 0..3 {
 +                    for url in asset.sources(located.clone()) {
 +                        ensure!(!stopping.load(Ordering::Relaxed),"浏览器组件安装已取消");
-+                        let fetched=download::fetch(&a,&url,&path,&download::Sum::Sha256(asset.sha256.clone()),&stopping,&mut |progress| {
++                        let fetched=download::fetch(&a,&url,&path,&download::Sum::Sha256(asset.sha256.clone()),None,&stopping,&mut |progress| {
 +                            if shown.elapsed()>=Duration::from_millis(200) {
 +                                tell.tell(InstallEvent::Progress(BrowserInstall::Transfer(progress))); shown=Instant::now();
 +                            }
@@ -4523,11 +4990,92 @@ index 0000000..7b5b2de
 +    for row in bgra.chunks_exact(stride as usize) {for px in row[..w as usize*4].as_chunks::<4>().0 {rgba.extend_from_slice(&[px[2],px[1],px[0],255]);}}
 +    Ok(BrowserPixels{w:w as u32,h:h as u32,rgba})
 +}
+diff --git a/crates/skyward/src/input.rs b/crates/skyward/src/input.rs
+index 7ce16bd..60725b1 100644
+--- a/crates/skyward/src/input.rs
++++ b/crates/skyward/src/input.rs
+@@ -125,7 +125,7 @@ impl Panel {
+         Ok(())
+     }
+ 
+-    fn read(&mut self, w: f32, h: f32, out: &mut Vec<Event>) -> io::Result<()> {
++    fn read(&mut self, w: f32, h: f32, rotation: u16, out: &mut Vec<Event>) -> io::Result<()> {
+         let events: Vec<InputEvent> = match self.dev.fetch_events() {
+             Ok(events) => events.collect(),
+             Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(()),
+@@ -143,7 +143,16 @@ impl Panel {
+                     let at = time.tv_sec as u64 * 1000 + time.tv_usec as u64 / 1000;
+                     let span = |r: (i32, i32)| (r.1 - r.0).max(1) as f32;
+                     let (x_range, y_range) = (self.x_range, self.y_range);
+-                    let place = |x: i32, y: i32| ((x - x_range.0) as f32 / span(x_range) * w, (y - y_range.0) as f32 / span(y_range) * h);
++                    let place = |x: i32, y: i32| {
++                        let nx = (x - x_range.0) as f32 / span(x_range);
++                        let ny = (y - y_range.0) as f32 / span(y_range);
++                        match rotation {
++                            270 => (ny * w, (1.0 - nx) * h),
++                            90 => ((1.0 - ny) * w, nx * h),
++                            180 => ((1.0 - nx) * w, (1.0 - ny) * h),
++                            _ => (nx * w, ny * h),
++                        }
++                    };
+                     out.extend(self.slots.report(place).into_iter().map(|touch| Event::Touch(touch, at)));
+                 }
+                 _ if self.dropped => {}
+@@ -173,10 +182,11 @@ pub struct Inputs {
+     touch_writes: Vec<Write>,
+     w: f32,
+     h: f32,
++    rotation: u16,
+ }
+ 
+ impl Inputs {
+-    pub fn open(w: u32, h: u32, touch_writes: Vec<Write>) -> Result<Self> {
++    pub fn open(w: u32, h: u32, rotation: u16, touch_writes: Vec<Write>) -> Result<Self> {
+         let fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
+         if fd < 0 {
+             return Err(io::Error::last_os_error()).context("create inotify instance");
+@@ -199,6 +209,10 @@ impl Inputs {
+             touch_writes,
+             w: w as f32,
+             h: h as f32,
++            rotation: match rotation % 360 {
++                90 | 180 | 270 => rotation % 360,
++                _ => 0,
++            },
+         };
+         inputs.scan()?;
+         if inputs.panel.is_none() {
+@@ -262,6 +276,16 @@ impl Inputs {
+         }
+     }
+ 
++    /// Update logical screen size and rotation when orientation changes at runtime.
++    pub fn set_geometry(&mut self, w: u32, h: u32, rotation: u16) {
++        self.w = w as f32;
++        self.h = h as f32;
++        self.rotation = match rotation % 360 {
++            90 | 180 | 270 => rotation % 360,
++            _ => 0,
++        };
++    }
++
+     /// Whether a touch panel has come up.
+     pub fn has_panel(&self) -> bool {
+         self.panel.is_some()
+@@ -279,7 +303,7 @@ impl Inputs {
+         }
+         let mut out = Vec::new();
+         if let Some(panel) = &mut self.panel {
+-            match panel.read(self.w, self.h, &mut out) {
++            match panel.read(self.w, self.h, self.rotation, &mut out) {
+                 Ok(()) => {}
+                 Err(e) if gone(&e) => {
+                     eprintln!("input {}: removed", panel.path.display());
 diff --git a/crates/skyward/src/keys.rs b/crates/skyward/src/keys.rs
-index f4b7775..ac4bff2 100644
+index 8cd0425..723e6a6 100644
 --- a/crates/skyward/src/keys.rs
 +++ b/crates/skyward/src/keys.rs
-@@ -19,6 +19,9 @@ pub struct Found {
+@@ -20,6 +20,9 @@ pub struct Found {
      /// what the recovery's is told of, so that each of the phone's
      /// programs registers there all it registers on the phone.
      pub described: Vec<String>,
@@ -4537,22 +5085,52 @@ index f4b7775..ac4bff2 100644
      /// What to do to use the phone's keys, in order, or why the partitions
      /// do not say.
      pub steps: Result<Vec<Step>>,
-@@ -40,7 +43,12 @@ pub fn found(slot: skyward_vab::Slot, libraries: Option<&Path>) -> Result<Found>
-         name(&unnamed)?;
-         phone = read(slot, libraries)?;
+@@ -35,13 +38,37 @@ pub struct Found {
+ /// against are opened, on a phone that carries them as a bundle of their
+ /// own: each of its programs is given the folder among its own.
+ pub fn found(slot: skyward_vab::Slot, libraries: Option<&Path>) -> Result<Found> {
+-    let mut phone = read(slot, libraries)?;
+-    let unnamed = naming::steps(&phone)?;
+-    if !unnamed.is_empty() {
+-        name(&unnamed)?;
+-        phone = read(slot, libraries)?;
++    let standalone = secure::standalone_tee_steps();
++    match read(slot, libraries) {
++        Ok(mut phone) => {
++            let unnamed = naming::steps(&phone)?;
++            if !unnamed.is_empty() {
++                name(&unnamed)?;
++                phone = read(slot, libraries)?;
++            }
++            let hardware = phone.services.iter()
++                .filter(|s| s.described.kind == skyward_programs::description::Kind::Hidl)
++                .map(|s| s.described.name())
++                .filter(|name| name.contains("wifi.supplicant@"))
++                .collect();
++            let steps = match standalone {
++                Some(steps) => Ok(steps),
++                None => secure::steps(&phone),
++            };
++            Ok(Found { described: phone.told_of(), hardware, steps })
++        }
++        Err(err) => match standalone {
++            Some(steps) => Ok(Found {
++                described: Vec::new(),
++                hardware: vec![
++                    "android.hardware.wifi.supplicant@1.3::ISupplicant/default".into(),
++                    "vendor.qti.hardware.wifi.supplicant@2.2::ISupplicantVendor/default".into(),
++                ],
++                steps: Ok(steps),
++            }),
++            None => Err(err),
++        },
      }
 -    Ok(Found { described: phone.told_of(), steps: secure::steps(&phone) })
-+    let hardware = phone.services.iter()
-+        .filter(|s| s.described.kind == skyward_programs::description::Kind::Hidl)
-+        .map(|s| s.described.name())
-+        .filter(|name| name.contains("wifi.supplicant@"))
-+        .collect();
-+    Ok(Found { described: phone.told_of(), hardware, steps: secure::steps(&phone) })
  }
  
  /// The phone as the partitions of the slot's installed system describe it,
 diff --git a/crates/skyward/src/main.rs b/crates/skyward/src/main.rs
-index c770fe4..41c2ee0 100644
+index db5ac89..95cc65c 100644
 --- a/crates/skyward/src/main.rs
 +++ b/crates/skyward/src/main.rs
 @@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
@@ -4564,7 +5142,7 @@ index c770fe4..41c2ee0 100644
  mod decrypt;
  #[cfg(target_os = "android")]
  mod filework;
-@@ -57,6 +59,19 @@ struct Cli {
+@@ -59,6 +61,19 @@ struct Cli {
  
  #[derive(Subcommand)]
  enum Cmd {
@@ -4584,7 +5162,7 @@ index c770fe4..41c2ee0 100644
      /// Print what the About page shows, plus a partition summary.
      Info {
          /// Device configuration, e.g. devices/nezha.toml.
-@@ -236,6 +251,24 @@ fn main() -> Result<()> {
+@@ -257,6 +272,24 @@ fn main() -> Result<()> {
          std::process::exit(code);
      }
      match Cli::parse().cmd {
@@ -4609,7 +5187,7 @@ index c770fe4..41c2ee0 100644
          Cmd::Info { config } => info(&config),
          Cmd::Slot => slot(),
          Cmd::Modules { source } => modules(&source),
-@@ -534,7 +567,13 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
+@@ -569,7 +602,13 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
      // The drivers ask for their firmware by name, and the kernel looks only
      // in folders of its own unless told to pass on what it does not find
      // there to ueventd, which looks in the recovery's firmware folders.
@@ -4624,7 +5202,7 @@ index c770fe4..41c2ee0 100644
      if let Some(firmware) = &cfg.firmware {
          mount_firmware(&firmware.partition)?;
      }
-@@ -551,16 +590,19 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
+@@ -592,16 +631,19 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
      }
      // What the phone describes is known wherever its partitions could be
      // read at all; what they say of its keys may still not be.
@@ -4648,7 +5226,7 @@ index c770fe4..41c2ee0 100644
      if !hardware.is_empty() {
          secure::prepare_hardware_directory(&hardware)?;
          skyward_sys::kmsg("the directory for the phone's hardware services can run")?;
-@@ -575,7 +617,7 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
+@@ -616,7 +658,7 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
      if found.as_deref().is_ok_and(keys::serves_elements) {
          registering.push(skyward_omapi::SERVICE.to_string());
      }
@@ -4657,10 +5235,10 @@ index c770fe4..41c2ee0 100644
      // A program may register more than the recovery waits for, as the
      // WLAN's supplicant registers its maker's own service beside
      // Android's, and ends where the directory turns one of them away. So
-@@ -597,7 +639,9 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
+@@ -638,7 +680,9 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
          skyward_sys::kmsg(&format!("for the phone's keys: {}", line.replace("\n  ", ", ")))?;
      }
-     keys::start(&steps)?;
+     keys::start(&steps, &module_folders(cfg)?)?;
 -    agree_on_the_notes_key(&registering)
 +    let legacy_keys = skyward_programs::secure::programs(&steps).iter()
 +        .any(|p| p.service.path == skyward_programs::secure::KEYMASTER_COMPAT);
@@ -4668,7 +5246,7 @@ index c770fe4..41c2ee0 100644
  }
  
  /// How long a file handed over may take to be there once the modules are
-@@ -667,9 +711,12 @@ fn start_logd(logd: &skyward_config::Logd) -> Result<()> {
+@@ -716,9 +760,12 @@ fn place_libraries(libraries: &skyward_config::Libraries) -> Result<()> {
  /// credential service cannot write a note the key service will take, and
  /// the keys the phone guards behind a screen lock stay unusable.
  #[cfg(target_os = "android")]
@@ -4683,7 +5261,7 @@ index c770fe4..41c2ee0 100644
      if names.is_empty() {
          return Ok(());
      }
-@@ -841,6 +888,11 @@ fn recovery() -> Result<()> {
+@@ -902,6 +949,11 @@ fn recovery() -> Result<()> {
  fn prepare(cfg: &DeviceConfig, slot: skyward_vab::Slot) -> Result<Vec<skyward_config::Service>> {
      match skyward_vab::mount_partitions(slot) {
          Ok(mounts) => {
@@ -4766,7 +5344,7 @@ index deefa91..a61452f 100644
      skyward_block::mount::mount_ro(&device, &at)?;
      Ok(Some(at))
 diff --git a/crates/skyward/src/services.rs b/crates/skyward/src/services.rs
-index 52b8d47..843977d 100644
+index 28a2b14..ec134cc 100644
 --- a/crates/skyward/src/services.rs
 +++ b/crates/skyward/src/services.rs
 @@ -1,5 +1,6 @@
@@ -4775,10 +5353,10 @@ index 52b8d47..843977d 100644
 +use procfs::process::{all_processes, FDTarget, MMapPath, Process};
 +use procfs::{ProcError, ProcResult};
  use skyward_config::Service;
+ use skyward_programs::loaded;
  use skyward_programs::script::{Socket, SocketKind};
- use skyward_programs::secure::Started;
-@@ -432,27 +433,35 @@ fn command(s: &Service, who: &Credentials, given: &Given, handed: &[(String, Own
- /// locked mappings stay for the rest of the recovery's life.
+@@ -491,19 +492,24 @@ fn command(s: &Service, who: &Credentials, given: &Given, handed: &[(String, Own
+ /// mappings stay for the rest of the recovery's life.
  pub fn pin(services: &[Service], mounted: &[Mounted]) -> Result<Vec<PathBuf>> {
      let mut files = BTreeSet::new();
 -    // A program run once has ended, and one between restarts has nothing in
@@ -4813,9 +5391,10 @@ index 52b8d47..843977d 100644
              }
          }
      }
-     let mut busy: Vec<PathBuf> = Vec::new();
+@@ -523,8 +529,11 @@ pub fn pin(services: &[Service], mounted: &[Mounted]) -> Result<Vec<PathBuf>> {
+     }
      for file in files {
-         let Some(m) = mounted.iter().find(|m| file.starts_with(&m.mount_point)) else { continue };
+         let Some((_, point)) = places.iter().find(|(at, _)| file.starts_with(at)) else { continue };
 -        if !fs::metadata(&file).with_context(|| format!("stat {}", file.display()))?.is_file() {
 -            continue;
 +        match fs::metadata(&file) {
@@ -4826,7 +5405,7 @@ index 52b8d47..843977d 100644
          }
          lock(&file)?;
          let _ = skyward_sys::kmsg(&format!("kept {} in memory", file.display()));
-@@ -463,6 +472,14 @@ pub fn pin(services: &[Service], mounted: &[Mounted]) -> Result<Vec<PathBuf>> {
+@@ -535,6 +544,14 @@ pub fn pin(services: &[Service], mounted: &[Mounted]) -> Result<Vec<PathBuf>> {
      Ok(busy)
  }
  
@@ -4842,36 +5421,19 @@ index 52b8d47..843977d 100644
  /// for every process that maps the file.
  fn lock(path: &Path) -> Result<()> {
 diff --git a/crates/skyward/src/settings.rs b/crates/skyward/src/settings.rs
-index ad36bfb..245743d 100644
+index 427544e..abef19b 100644
 --- a/crates/skyward/src/settings.rs
 +++ b/crates/skyward/src/settings.rs
-@@ -10,6 +10,7 @@ use skyward_ui::settings::{Kept, Settings};
- use std::fs::{self, File};
+@@ -13,6 +13,7 @@ use std::fs::{self, File, OpenOptions};
  use std::io::{ErrorKind, Write};
+ use std::os::unix::fs::OpenOptionsExt;
  use std::path::Path;
 +use std::os::unix::fs::PermissionsExt;
  
  const METADATA: &str = "/metadata";
  const FOLDER: &str = "/metadata/skyward";
-@@ -32,7 +33,7 @@ pub fn read() -> Result<Kept> {
- fn read_file() -> Result<Kept> {
-     match fs::read_to_string(FILE) {
-         Ok(text) => match Settings::read(&text) {
--            Ok(settings) => Ok(Kept::Settings(settings)),
-+            Ok(settings) => Ok(Kept::Settings(Box::new(settings))),
-             Err(e) => {
-                 skyward_sys::kmsg(&format!("{FILE} does not read as settings, and is written afresh: {e:#}"))?;
-                 Ok(Kept::Nothing)
-@@ -58,6 +59,7 @@ pub fn write(settings: &Settings) -> Result<()> {
- fn write_file(settings: &Settings) -> Result<()> {
-     fs::create_dir_all(FOLDER).with_context(|| format!("make {FOLDER}"))?;
-     let mut file = File::create(WRITING).with_context(|| format!("make {WRITING}"))?;
-+    file.set_permissions(fs::Permissions::from_mode(0o600)).context("protect saved settings")?;
-     file.write_all(settings.text().as_bytes()).with_context(|| format!("write {WRITING}"))?;
-     file.sync_all().with_context(|| format!("write {WRITING}"))?;
-     fs::rename(WRITING, FILE).with_context(|| format!("move {WRITING} over {FILE}"))?;
 diff --git a/crates/skyward/src/ui.rs b/crates/skyward/src/ui.rs
-index 8ed3ceb..0e2fb0e 100644
+index 086d2bd..b96324c 100644
 --- a/crates/skyward/src/ui.rs
 +++ b/crates/skyward/src/ui.rs
 @@ -1,4 +1,5 @@
@@ -4887,18 +5449,141 @@ index 8ed3ceb..0e2fb0e 100644
 -use skyward_config::{DeviceConfig, Service};
 +use skyward_config::{ramdisk, DeviceConfig, Service};
  use skyward_crypto::data::{Closed, Opened};
+ use skyward_crypto::refused::Refused;
  use skyward_install::asked::{self, Needs};
- use skyward_install::{Detach, Installer, Options};
-@@ -35,7 +36,7 @@ use skyward_sys::sleep::{Sleeper, Slept};
+@@ -37,7 +38,7 @@ use skyward_sys::sleep::{Sleeper, Slept};
  use skyward_sys::uevent;
  use skyward_systems::Who;
  use skyward_ui::app::{
 -    App, Asked, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ClashChoice, Data, DownloadEnd, Effect, EraseStop, FileKind, FileOp,
 +    App, Asked, BrowserCommand, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ClashChoice, Data, DownloadEnd, Effect, EraseStop, FileKind, FileOp,
-     FileRow, FileTask, FsAction, FsRow, Have, Held, ItemEnd, ItemState, JobEnd, Keys, MountFailure, Part, PartKind, PartStop, Place,
-     RenameRefused, Screen, Shot, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION, DOWNLOADS,
-     INSTALL_UNFINISHED, USB_DRIVE,
-@@ -87,6 +88,7 @@ struct Backlight {
+     FileRow, FileTask, FolderRefused, FsAction, FsRow, HapticScene, Have, Held, ItemEnd, ItemState, JobEnd, Keep, Keys, LeftOut, LeftOutWhy, Log, LogSources,
+     Missing, MountFailure, NotUnlocked, Part, PartKind, PartStop, Place, RenameRefused, Screen, Shot, SkywardEnd, SkywardStage, Target,
+     Touch, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION, DOWNLOADS, INSTALL_UNFINISHED, USB_DRIVE,
+@@ -83,6 +84,122 @@ const STORAGE_LOGS: &str = "Skyward/logs";
+ const SCREENSHOTS: &str = "DCIM/Screenshots";
+ const HELD_SCREENSHOTS: &str = "/skyward/run/screenshots";
+ 
++/// Spawn SLPI/SSC accelerometer reader for auto-rotation when `/system/tee/bin/nabu-ssc`
++/// is bundled in vendor_boot. Non-blocking; returns `None` on devices without it.
++fn start_orientation_sensor(initial: u16) -> Option<(Arc<std::sync::atomic::AtomicU16>, std::os::fd::OwnedFd)> {
++    use std::io::{BufRead, BufReader};
++    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
++    use std::process::{Command, Stdio};
++    use std::sync::atomic::{AtomicU16, Ordering};
++
++    if !Path::new("/system/tee/bin/nabu-ssc").exists() {
++        return None;
++    }
++    let efd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
++    if efd < 0 {
++        return None;
++    }
++    let wake_fd = unsafe { OwnedFd::from_raw_fd(efd) };
++    let wake_raw = wake_fd.as_raw_fd();
++    let atom = Arc::new(AtomicU16::new(initial % 360));
++    let atom_bg = Arc::clone(&atom);
++
++    std::thread::spawn(move || {
++        // 1. Bring up SLPI remoteproc if still offline.
++        if let Ok(entries) = fs::read_dir("/sys/class/remoteproc") {
++            for ent in entries.flatten() {
++                let p = ent.path();
++                let name = fs::read_to_string(p.join("name")).unwrap_or_default();
++                let name = name.trim();
++                if name == "2400000.remoteproc" || name.contains("slpi") {
++                    let st = fs::read_to_string(p.join("state")).unwrap_or_default();
++                    if st.trim() == "offline" {
++                        let _ = fs::write(p.join("state"), "start");
++                        let _ = skyward_sys::kmsg(&format!("started SLPI remoteproc ({name}) for auto-rotation"));
++                    }
++                    break;
++                }
++            }
++        }
++        // 2. Wait for /dev/fastrpc-sdsp and start hexagonrpcd to serve SLPI sensor registry.
++        let mut _hex_child = None;
++        if Path::new("/system/tee/bin/hexagonrpcd").exists() {
++            for _ in 0..75 {
++                if Path::new("/dev/fastrpc-sdsp").exists() {
++                    if let Ok(child) = Command::new("/system/tee/bin/hexagonrpcd")
++                        .args(["-f", "/dev/fastrpc-sdsp", "-d", "sdsp", "-s", "-R", "/system/tee/etc/hexagonrpcd-root"])
++                        .stdin(Stdio::null())
++                        .stdout(Stdio::null())
++                        .stderr(Stdio::null())
++                        .spawn()
++                    {
++                        _hex_child = Some(child);
++                    }
++                    break;
++                }
++                std::thread::sleep(Duration::from_millis(200));
++            }
++        }
++        // 3. Stream accelerometer samples from nabu-ssc over QRTR SSC.
++        let mut current = atom_bg.load(Ordering::Relaxed);
++        let mut pending: Option<(u16, u8)> = None;
++        for _attempt in 0..8 {
++            std::thread::sleep(Duration::from_secs(2));
++            let Ok(mut child) = Command::new("/system/tee/bin/nabu-ssc")
++                .args(["test", "accel", "999999"])
++                .stdin(Stdio::null())
++                .stdout(Stdio::piped())
++                .stderr(Stdio::null())
++                .spawn()
++            else {
++                break;
++            };
++            if let Some(stdout) = child.stdout.take() {
++                for line in BufReader::new(stdout).lines().map_while(Result::ok) {
++                    let nums: Vec<f32> = line
++                        .split_whitespace()
++                        .filter_map(|tok| tok.parse::<f32>().ok())
++                        .collect();
++                    if nums.len() < 3 {
++                        continue;
++                    }
++                    let (x, y, z) = (nums[0], nums[1], nums[2]);
++                    let norm = (x * x + y * y + z * z).sqrt();
++                    let xy = (x * x + y * y).sqrt();
++                    if norm < 5.0 || xy < 0.55 * norm {
++                        continue;
++                    }
++                    let mut deg = (-x).atan2(y).to_degrees();
++                    if deg < 0.0 {
++                        deg += 360.0;
++                    }
++                    let cand = (((((deg + 45.0) / 90.0).floor() as i32) & 3) as u16) * 90;
++                    if cand == current {
++                        pending = None;
++                        continue;
++                    }
++                    let count = match pending {
++                        Some((c, n)) if c == cand => n.saturating_add(1),
++                        _ => 1,
++                    };
++                    if count >= 3 {
++                        current = cand;
++                        pending = None;
++                        atom_bg.store(cand, Ordering::Relaxed);
++                        let one: u64 = 1;
++                        let _ = unsafe { libc::write(wake_raw, (&one as *const u64).cast(), 8) };
++                    } else {
++                        pending = Some((cand, count));
++                    }
++                }
++            }
++            let _ = child.wait();
++        }
++    });
++
++    Some((atom, wake_fd))
++}
++
+ /// The panel backlight under /sys/class/backlight.
+ struct Backlight {
+     path: PathBuf,
+@@ -90,6 +207,7 @@ struct Backlight {
      top: u32,
      /// The raw level last written; at first the one the bootloader left.
      level: u32,
@@ -4906,7 +5591,7 @@ index 8ed3ceb..0e2fb0e 100644
  }
  
  impl Backlight {
-@@ -112,17 +114,18 @@ impl Backlight {
+@@ -115,17 +233,18 @@ impl Backlight {
          };
          let top = normal_max(read("max_brightness")?)?;
          let level = read("brightness")?;
@@ -4927,7 +5612,19 @@ index 8ed3ceb..0e2fb0e 100644
          }
          Ok(())
      }
-@@ -155,28 +158,58 @@ fn normal_max(max: u32) -> Result<u32> {
+@@ -152,34 +271,69 @@ const NORMAL_MAX: [(&str, &str); 3] = [
+ /// display driver booted with gives that maximum in the device tree.
+ fn normal_max(max: u32) -> Result<u32> {
+     let param = "/sys/module/msm_drm/parameters/dsi_display0";
+-    let boot = fs::read_to_string(param).with_context(|| format!("read {param}"))?;
++    let Ok(boot) = fs::read_to_string(param) else {
++        // Mainline DRM (e.g., ACK 6.18 msm) exposes no downstream msm_drm module parameter;
++        // nabu's LCD WLED backlight exposes its normal range directly via panel0-backlight.
++        ensure!(max > 0, "zero backlight maximum");
++        return Ok(max);
++    };
+     // The panel's node, then its configuration after a colon, as in
+     // "qcom,mdss_dsi_m1_42_02_0a_dsc_cmd:"; the driver takes no name
      // without the colon either.
      let (name, _) = boot.trim().split_once(':').with_context(|| format!("{param} names no panel: {boot:?}"))?;
      let soc = Path::new("/proc/device-tree/soc");
@@ -4997,7 +5694,7 @@ index 8ed3ceb..0e2fb0e 100644
  /// Leave recovery for the chosen target.
  fn power(target: Target) -> Result<()> {
      skyward_sys::power(match target {
-@@ -1000,6 +1033,7 @@ fn set_slot(slot: skyward_vab::Slot) -> Result<skyward_vab::BootSlots, String> {
+@@ -1165,6 +1319,7 @@ fn set_slot(slot: skyward_vab::Slot) -> Result<skyward_vab::BootSlots, String> {
  fn detach(services: Vec<Service>) -> Detach {
      Box::new(move || {
          let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
@@ -5005,7 +5702,16 @@ index 8ed3ceb..0e2fb0e 100644
          let mounted = skyward_vab::mounted_partitions(slot)?;
          let busy = services::pin(&services, &mounted)?;
          skyward_vab::release_partitions(slot, &busy)
-@@ -1216,6 +1250,8 @@ struct Pages<'a> {
+@@ -1288,6 +1443,8 @@ struct Pages<'a> {
+     /// The frame last drawn.
+     screen: Canvas,
+     inputs: Inputs,
++    current_rotation: u16,
++    orientation: Option<(Arc<std::sync::atomic::AtomicU16>, std::os::fd::OwnedFd)>,
+     touch_resume: Option<Instant>,
+     started: Instant,
+     /// Whether the wait for a touch panel to come up is over.
+@@ -1392,6 +1549,8 @@ struct Pages<'a> {
      skyward_updater: Option<updates::Worker>,
      /// The terminal page's shell, from when the page first asks for one.
      shell: Option<pty::Shell>,
@@ -5014,15 +5720,42 @@ index 8ed3ceb..0e2fb0e 100644
      /// The USB drive plugged in, looked for each second.
      plugged: Option<Plugged>,
      seen: Option<String>,
-@@ -1275,6 +1311,7 @@ impl<'a> Pages<'a> {
-         };
-         let mut app = App::new(first, w, h, cfg.display.density as f32 / 160.0);
+@@ -1427,6 +1586,7 @@ impl<'a> Pages<'a> {
+         });
+         let fonts = Fonts::load(font, 0, mono)?;
+         let mut surface = KmsSurface::open("/dev/dri/card0")?;
++        surface.set_rotation(cfg.display.rotation);
+         let (w, h) = surface.size();
+         // A touch controller that follows the panel wakes as the panel goes
+         // from rest to running, and at no other time. The recovery service
+@@ -1440,7 +1600,7 @@ impl<'a> Pages<'a> {
+             surface.settle()?;
+         }
+         eprintln!("display {}", surface.describe());
+-        let inputs = Inputs::open(w, h, cfg.touch.writes.clone())?;
++        let inputs = Inputs::open(w, h, cfg.display.rotation, cfg.touch.writes.clone())?;
+         let started = Instant::now();
+         let control = Control::open()?;
+         let haptics = match cfg.haptics.as_ref().map(Haptics::open).transpose() {
+@@ -1483,16 +1643,10 @@ impl<'a> Pages<'a> {
+             app.enable_detailed_haptics();
+         }
          app.set_screen_corners(cfg.display.corner_radius as f32);
+-        // The settings kept from the starts before, read before the port came
+-        // up, are back before the first frame, and before file transfer
+-        // starts with its switch and the time zone. The pages speak the
+-        // language chosen then, or else the one the system named with the
+-        // work it asks for, or the one the installed system is built to
+-        // start in, or else the one they last spoke.
 +        app.state.browser.enabled = Path::new(browser::RUNNER).exists();
-         // The settings kept from the starts before are back before the first
-         // frame, and before file transfer starts with its switch and the time
-         // zone. The pages speak the language chosen then, or else the one the
-@@ -1341,6 +1378,7 @@ impl<'a> Pages<'a> {
+         if kept == Kept::Unreadable {
+             missing.push(Missing::Settings);
+         }
+-        // A locale that does not read as one names no language.
+         let locale = request.locale.as_deref().or(info.locale.as_deref());
+         let named = match locale.map(Lang::for_locale).transpose() {
+             Ok(named) => named,
+@@ -1575,6 +1729,7 @@ impl<'a> Pages<'a> {
          let by_name = Path::new(skyward_block::BY_NAME);
          let both = |base: &str| -> Result<bool> { Ok(by_name.join(format!("{base}_a")).try_exists()? && by_name.join(format!("{base}_b")).try_exists()?) };
          app.state.recovery_partitions = both("recovery")?;
@@ -5030,26 +5763,36 @@ index 8ed3ceb..0e2fb0e 100644
          app.state.dual_boot = app.state.recovery_partitions && both("boot")? && both("init_boot")?;
          // The second system's work; the systems are read at once, for the home
          // page to name the one that starts, once a switch cut off before is
-@@ -1365,6 +1403,9 @@ impl<'a> Pages<'a> {
+@@ -1599,6 +1754,10 @@ impl<'a> Pages<'a> {
                  app.report(&format!("{e:#}"), monotonic_ms());
              }
          }
 +        let servers = Arc::new(Mutex::new(skyward_net::network::State {
 +            settings: app.state.network.clone(), ..Default::default()
 +        }));
++        let orientation = start_orientation_sensor(cfg.display.rotation);
          Ok(Pages {
              cfg,
              programs,
-@@ -1414,7 +1455,7 @@ impl<'a> Pages<'a> {
+@@ -1610,6 +1769,8 @@ impl<'a> Pages<'a> {
+             surface,
+             screen,
+             inputs,
++            current_rotation: cfg.display.rotation % 360,
++            orientation,
+             touch_resume: None,
+             started,
+             touch_known: false,
+@@ -1651,7 +1812,7 @@ impl<'a> Pages<'a> {
              systems_worker,
              switch_asked: false,
              switched: false,
 -            servers: Arc::new(Mutex::new(Vec::new())),
 +            servers,
              wlan: None,
+             named: Vec::new(),
              scanned_at: Instant::now(),
-             checker: None,
-@@ -1422,6 +1463,8 @@ impl<'a> Pages<'a> {
+@@ -1660,6 +1821,8 @@ impl<'a> Pages<'a> {
              skyward_checker: None,
              skyward_updater: None,
              shell: None,
@@ -5058,7 +5801,7 @@ index 8ed3ceb..0e2fb0e 100644
              plugged: None,
              seen: None,
              drive_at: Instant::now(),
-@@ -1510,6 +1553,16 @@ impl<'a> Pages<'a> {
+@@ -1761,6 +1924,16 @@ impl<'a> Pages<'a> {
              }
              Work::Menu | Work::Exit | Work::Fastboot | Work::PromptWipeData | Work::Unsupported(_) => {}
          }
@@ -5075,7 +5818,7 @@ index 8ed3ceb..0e2fb0e 100644
          // A switch asked for finishes one cut off before itself; fastboot leaves
          // /metadata to fastbootd until the recovery's pages come up.
          if let (Some(worker), false, false) = (self.systems_worker.as_mut(), self.switch_asked, self.fastboot) {
-@@ -1607,6 +1660,7 @@ impl<'a> Pages<'a> {
+@@ -1872,6 +2045,7 @@ impl<'a> Pages<'a> {
          self.skyward_told(now)?;
          self.decrypt_told(now)?;
          self.shell_told()?;
@@ -5083,7 +5826,7 @@ index 8ed3ceb..0e2fb0e 100644
          self.take_in(drive_told, now)?;
          self.offer_storage(now)
      }
-@@ -1631,6 +1685,118 @@ impl<'a> Pages<'a> {
+@@ -1898,6 +2072,119 @@ impl<'a> Pages<'a> {
          Ok(())
      }
  
@@ -5199,19 +5942,46 @@ index 8ed3ceb..0e2fb0e 100644
 +        let _ = now;
 +    }
 +
-     /// One click of the motor, as strong as the settings say.
-     fn click(&mut self) -> Result<()> {
-         if let Some(h) = &mut self.haptics {
-@@ -1714,7 +1880,7 @@ impl<'a> Pages<'a> {
-         // After the frame is on the panel, so a panel coming back on lights
-         // with what it should show now, never with what it showed when it
-         // went off.
--        if self.backlight.level == 0 && panel.is_some() {
-+        if (!self.backlight.synced || self.backlight.level == 0) && panel.is_some() {
-             self.surface.settle()?;
++
+     fn motor_effect(&mut self, scene: HapticScene) -> Result<()> {
+         if let Some(h) = &mut self.haptics
+             && let Err(e) = h.play(scene, self.app.state.vibration)
+@@ -1951,6 +2238,23 @@ impl<'a> Pages<'a> {
+     /// rest it or turn it off as the page asks. Gives whether the panel is
+     /// lit, and whether a frame was shown.
+     fn show(&mut self, now: u64) -> Result<(bool, bool)> {
++        if let Some((ref rot_atom, ref rot_fd)) = self.orientation {
++            use std::os::fd::AsRawFd;
++            let mut buf = [0u8; 8];
++            let _ = unsafe { libc::read(rot_fd.as_raw_fd(), buf.as_mut_ptr().cast(), 8) };
++            let target = rot_atom.load(std::sync::atomic::Ordering::Relaxed);
++            if target != self.current_rotation {
++                self.current_rotation = target;
++                self.surface.set_rotation(target);
++                let (w, h) = self.surface.size();
++                self.inputs.set_geometry(w, h, target);
++                if (self.screen.w, self.screen.h) != (w, h) {
++                    self.screen = Canvas::new(w, h);
++                }
++                self.app.resize(w, h);
++                let _ = skyward_sys::kmsg(&format!("orientation changed to {target}° ({w}x{h})"));
++            }
++        }
+         let panel = self.app.panel(now);
+         let mut shown = false;
+         if panel.is_some() {
+@@ -2031,6 +2335,10 @@ impl<'a> Pages<'a> {
+         let timeout = if ahead { 0 } else { until_due.into_iter().chain(rest_left).chain(touch_left).min().map_or(1000, |t| t.clamp(floor, 1000)) };
+         sleeper.allow(self.may_sleep()?);
+         let mut fds = vec![self.inputs.fd(), uevents.fd(), sleeper.fd()];
++        if let Some((_, ref rot_fd)) = self.orientation {
++            use std::os::fd::AsRawFd;
++            fds.push(rot_fd.as_raw_fd());
++        }
+         if let Some(i) = &self.installer {
+             fds.push(i.fd());
          }
-         self.backlight.show(panel)?;
-@@ -1802,6 +1968,8 @@ impl<'a> Pages<'a> {
+@@ -2082,6 +2390,8 @@ impl<'a> Pages<'a> {
          if let Some(s) = &self.systems_worker {
              fds.push(s.fd());
          }
@@ -5220,7 +5990,7 @@ index 8ed3ceb..0e2fb0e 100644
          fds.push(self.readings.fd());
          wait(&fds, timeout)
      }
-@@ -1825,6 +1993,8 @@ impl<'a> Pages<'a> {
+@@ -2105,6 +2415,8 @@ impl<'a> Pages<'a> {
              || self.downloader.is_some()
              || self.skyward_checker.is_some()
              || self.skyward_updater.is_some()
@@ -5229,7 +5999,7 @@ index 8ed3ceb..0e2fb0e 100644
              || systems_busy;
          let joining = self.app.state.wlan.as_ref().and_then(|w| w.joined.as_ref()).is_some_and(|j| matches!(j.stage, Joining::Joining | Joining::Addressing));
          let running = match &self.shell {
-@@ -2519,7 +2689,10 @@ impl Pages<'_> {
+@@ -2896,7 +3208,10 @@ impl Pages<'_> {
              }
              Effect::InstallPath(path) => {
                  if self.may_install(now)? {
@@ -5240,8 +6010,8 @@ index 8ed3ceb..0e2fb0e 100644
 +                    self.installer = Some(Installer::open(PathBuf::from(path), move_off, options)?);
                  }
              }
-             Effect::Flash { partition, pick } => {
-@@ -2599,6 +2772,7 @@ impl Pages<'_> {
+             Effect::Flash { partition, place, pick } => {
+@@ -2980,6 +3295,7 @@ impl Pages<'_> {
                  skyward_sys::kmsg("merging the update, as the update page asked")?;
                  self.merger = Some(merge::Merger::start(slot, true)?);
              }
@@ -5249,8 +6019,8 @@ index 8ed3ceb..0e2fb0e 100644
              Effect::Wlan(on) => wlan_worker(&self.wlan)?.send(if on { wlan::Command::On } else { wlan::Command::Off }),
              Effect::ScanWlan => {
                  self.scanned_at = Instant::now();
-@@ -2608,6 +2782,12 @@ impl Pages<'_> {
-                 wlan_worker(&self.wlan)?.send(wlan::Command::Join { ssid, name, security, password: password.0 })
+@@ -2989,6 +3305,12 @@ impl Pages<'_> {
+                 wlan_worker(&self.wlan)?.send(wlan::Command::Join { ssid, name, security, password: password.0, hidden })
              }
              Effect::LeaveWlan => wlan_worker(&self.wlan)?.send(wlan::Command::Leave),
 +            Effect::NetworkSettings(settings) => {
@@ -5262,7 +6032,7 @@ index 8ed3ceb..0e2fb0e 100644
              Effect::CheckUpdate => self.check_update()?,
              Effect::Download(release) => self.download(release, now)?,
              Effect::StopDownload => self.downloader.as_ref().context("there is no download to stop")?.stop(),
-@@ -2700,7 +2880,13 @@ impl Pages<'_> {
+@@ -3117,7 +3439,13 @@ impl Pages<'_> {
      /// internal storage go, which the page is told otherwise.
      fn may_install(&mut self, now: u64) -> Result<bool> {
          ensure!(self.installer.is_none(), "an installer is running already");
@@ -5276,12 +6046,12 @@ index 8ed3ceb..0e2fb0e 100644
 +        Ok(ready)
      }
  
-     /// Erase all user data, as the page the system's request showed asks.
+     /// Carry out the factory reset its page set: with nothing kept, the
 diff --git a/crates/skyward/src/updates.rs b/crates/skyward/src/updates.rs
-index b5f0dae..8628627 100644
+index 9bef597..d01e0ca 100644
 --- a/crates/skyward/src/updates.rs
 +++ b/crates/skyward/src/updates.rs
-@@ -213,8 +213,7 @@ impl Worker {
+@@ -233,8 +233,7 @@ impl Worker {
  /// first, or reaches nothing, where `probe` shows it, rather than how
  /// asking failed through such a network.
  fn unanswered(e: &anyhow::Error, server: &str, probe: &str, servers: &Servers) -> Unanswered {
@@ -5291,11 +6061,26 @@ index b5f0dae..8628627 100644
      let _ = skyward_sys::kmsg(&format!("asking {server}: {e:#}; the network joined {reach}"));
      match reach {
          Reach::Online => Unanswered::Failed(format!("{e:#}")),
+@@ -392,12 +391,12 @@ fn fetch(
+ /// thread of its own, so that being told to stop meanwhile is heeded at
+ /// once, and gives none.
+ fn reaches(probe: &str, servers: &Servers, stop: &AtomicBool) -> Option<Reach> {
+-    let dns = servers.lock().expect("the DNS servers are not held by a thread that panicked").clone();
++    let network = servers.clone();
+     let page = probe.to_string();
+     let (found, finding) = mpsc::channel();
+     thread::spawn(move || {
+         // Nobody listens once the download was told to stop.
+-        let _ = found.send(reach::probe(&page, &dns));
++        let _ = found.send(reach::configured(&page, &network));
+     });
+     loop {
+         if stop.load(Ordering::Relaxed) {
 diff --git a/crates/skyward/src/wlan.rs b/crates/skyward/src/wlan.rs
-index a6e13e5..630931a 100644
+index f7d2aed..9af7d75 100644
 --- a/crates/skyward/src/wlan.rs
 +++ b/crates/skyward/src/wlan.rs
-@@ -13,7 +13,6 @@ use skyward_net::supplicant::{self, Bss, Control, Event as Told, Security};
+@@ -17,7 +17,6 @@ use skyward_net::supplicant::{self, Bss, Control, Event as Told, Security};
  use skyward_net::wlan::{self, Joined, Link, Next, Power, Stage, Traffic, Wlan};
  use skyward_sys::worker::{self, Teller};
  use std::fs;
@@ -5303,15 +6088,15 @@ index a6e13e5..630931a 100644
  use std::os::fd::RawFd;
  use std::os::unix::fs::PermissionsExt;
  use std::path::{Path, PathBuf};
-@@ -65,6 +64,7 @@ pub enum Command {
-     Scan,
-     Join { ssid: Vec<u8>, name: String, security: Security, password: String },
+@@ -77,6 +76,7 @@ pub enum Command {
+     /// before among them.
+     Join { ssid: Vec<u8>, name: String, security: Security, password: String, hidden: bool },
      Leave,
 +    NetworkSettings,
  }
  
  /// What comes to the thread: a command, how asking for an address went,
-@@ -246,6 +246,13 @@ impl Station {
+@@ -300,6 +300,13 @@ impl Station {
  
      fn command(&mut self, c: Command) {
          match c {
@@ -5325,7 +6110,7 @@ index a6e13e5..630931a 100644
              Command::On => self.on(),
              Command::Off => self.off(),
              Command::Scan => {
-@@ -483,7 +490,8 @@ impl Station {
+@@ -559,7 +566,8 @@ impl Station {
              "{} has {} ({}) through {:?} for {} s, kept again after {} s",
              self.cfg.interface, lease.address, lease.mask, lease.router, lease.seconds, lease.renew
          ));
@@ -5335,7 +6120,7 @@ index a6e13e5..630931a 100644
          let mut link = Link::new(&lease, r.mac);
          // An address kept keeps how far its network was found to reach; a
          // new one has it looked at.
-@@ -491,30 +499,32 @@ impl Station {
+@@ -567,30 +575,32 @@ impl Station {
              Some(Joined { stage: Stage::Connected(had), .. }) if same => had.reach.clone(),
              _ => None,
          };
@@ -5373,7 +6158,7 @@ index a6e13e5..630931a 100644
      fn reached(&mut self, n: u64, reach: Reach) {
          if self.running.as_ref().is_none_or(|r| r.probed != n) {
              return;
-@@ -541,7 +551,8 @@ impl Station {
+@@ -666,7 +676,8 @@ impl Station {
          if r.counted.take().is_some() {
              self.tell.tell(Report::Traffic(Traffic::default()));
          }
@@ -5383,7 +6168,7 @@ index a6e13e5..630931a 100644
      }
  
      fn timers(&mut self) {
-@@ -722,3 +733,12 @@ fn end(child: &mut Child, control: Option<&Control>) {
+@@ -874,3 +885,12 @@ fn end(child: &mut Child, control: Option<&Control>) {
      let _ = child.kill();
      let _ = child.wait();
  }

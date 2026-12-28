@@ -100,3 +100,28 @@ boot after unlocking internal storage. The installer saved and verified the
 original boot backup, wrote boot_a, verified it by reading it back, and exited
 with status 0. Script status messages were visible, and the user confirmed
 installation succeeded.
+
+## v0.6.1-nabu (HyperOS 4 / Android 17 / ACK 6.18.39)
+
+Tested on Xiaomi Pad 5 (`nabu` / `21051182C`) running HyperOS 4 Beta 1
+(`OS4.0.4.0.XNXCNXM`, Android 17 / SDK 37, SELinux Enforcing) on ACK `6.18.39`:
+
+- **Split dual-boot packaging**: `skyward-nabu-boot-vboot-split.img` (`47.02 MiB`,
+  `boot_rd = 2.28 MiB`) + self-contained `skyward-nabu-vendor_boot.img` (`33.26 MiB`,
+  `vendor_rd = 33.11 MiB`, DTB with `cam-req-mgr`). Combined ramdisk is `35.39 MiB`
+  (under SM8150 ABL's 40 MiB limit) after dropping unused `kheaders.ko`.
+- **Dual-boot Android startup**: Normal boot reaches `sys.boot_completed=1` with
+  `ro.crypto.state=encrypted`, `slot-unbootable:a: no`, and no `camera.ko` panic.
+- **Bidirectional FBE `/data` decryption**: Verified both passwordless and
+  **lockscreen password-protected** FBE userdata decryption in Skyward Recovery
+  (via self-contained `qseecomd`, `keymaster@4.1-service-qti`,
+  `gatekeeper@1.0-service-qti`, `qseecom.ko` with CE0 ICC + PRNG AHB clock voting,
+  and UFS RPMB `0666` permissions), followed by clean reboot back into HyperOS 4
+  with all user files intact.
+- **Self-contained Wi-Fi**: `ath10k_snoc` + `wlan0` + patched `wpa_supplicant v2.11`
+  with `modem.mbn`, `wlanmdsp.mbn`, and `ath10k/WCN3990/hw1.0/*` bundled inside
+  `vendor_boot`.
+- **Tablet UI & utilities**: Pad split UI, SLPI hardware auto-rotation
+  (`0°/90°/270°`), 15-language About page (`mytiantian001`, GitHub + Coolapk),
+  status bar fixes, vibration disabled, and Dropbear SSH + BusyBox FTP bundled.
+

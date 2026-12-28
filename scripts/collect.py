@@ -16,7 +16,7 @@ def needed(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vendor", required=True, type=Path)
-    parser.add_argument("--vndk", required=True, type=Path, help="Extracted VNDK 30 APEX root")
+    parser.add_argument("--vndk", required=False, type=Path, default=None, help="Optional extracted VNDK 30 APEX root")
     parser.add_argument("--base", required=True, type=Path, help="Extracted recovery ramdisk")
     parser.add_argument("--overlay", type=Path, default=Path(__file__).resolve().parent / "overlay")
     args = parser.parse_args()
@@ -42,17 +42,36 @@ def main():
         raise ValueError("No nabu GPU/IPA firmware in vendor")
     for source in files:
         copy(source, "system/etc/firmware/" + source.name)
-    copy(args.vendor / "etc/wifi/WCNSS_qcom_cfg.ini", "system/etc/firmware/wlan/qca_cld/WCNSS_qcom_cfg.ini")
+    wcnss_cfg = args.vendor / "etc/wifi/WCNSS_qcom_cfg.ini"
+    if wcnss_cfg.is_file():
+        copy(wcnss_cfg, "system/etc/firmware/wlan/qca_cld/WCNSS_qcom_cfg.ini")
+    ath10k_dir = args.vendor / "firmware/ath10k"
+    if ath10k_dir.is_dir():
+        for source in sorted(p for p in ath10k_dir.rglob("*") if p.is_file() and not p.is_symlink()):
+            copy(source, "system/etc/firmware/" + source.relative_to(args.vendor / "firmware").as_posix())
+    for reg in sorted((args.vendor / "firmware").glob("regulatory.db*")):
+        if reg.is_file() and not reg.is_symlink():
+            copy(reg, "system/etc/firmware/" + reg.name)
+    for rel in ("qcom/sm8150/xiaomi/nabu/a640_zap.mbn", "qcom/a630_sqe.fw", "qcom/a640_gmu.bin"):
+        src = args.vendor / "firmware" / rel
+        if src.is_file() and not src.is_symlink():
+            copy(src, "system/etc/firmware/" + rel)
 
     # Keep the recovery's bionic/binder libraries together. Add only libraries
     # absent from that base, following the vendor's dependency graph.
-    search = [args.base / "system/lib64", args.vendor / "lib64", args.vndk / "lib64"]
-    queue = [args.vendor / p for p in (
+    search = [args.base / "system/lib64", args.vendor / "lib64"]
+    if args.vndk and (args.vndk / "lib64").is_dir():
+        search.append(args.vndk / "lib64")
+    candidates = (
         "bin/hw/wpa_supplicant", "bin/cnss-daemon", "bin/qrtr-ns", "bin/irsc_util",
         "bin/pd-mapper", "bin/pm-service", "bin/pm-proxy",
         "bin/rmt_storage", "bin/tftp_server",
-        "bin/qseecomd", "bin/ssgtzd", "bin/hw/android.hardware.keymaster@4.1-service-qti",
-        "bin/hw/android.hardware.gatekeeper@1.0-service-qti", "bin/hw/android.hardware.boot-service.nabu")]
+        "bin/qseecomd", "bin/hw/android.hardware.keymaster@4.1-service-qti",
+        "bin/hw/android.hardware.gatekeeper@1.0-service-qti",
+        "bin/hw/android.hardware.boot-service.nabu",
+        "bin/hw/android.hardware.boot-service.default",
+    )
+    queue = [args.vendor / p for p in candidates if (args.vendor / p).is_file()]
     seen = set()
     while queue:
         binary = queue.pop(0)
