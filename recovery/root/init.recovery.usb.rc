@@ -40,7 +40,9 @@ on property:sys.usb.config=none && property:sys.usb.configfs=1
     stop adbd
     stop fastbootd
     setprop sys.usb.ffs.ready 0
-    setprop sys.usb.ffs.mtp.ready 0
+    # Do NOT clear sys.usb.ffs.mtp.ready here: Skyward serves /dev/usb-ffs/mtp
+    # in-process and transitions through "none" to "mtp,adb"/"mtp" after setting
+    # sys.usb.ffs.mtp.ready=1; clearing it here permanently blocks MTP+ADB binding.
     rm /config/usb_gadget/g1/configs/b.1/f1
     rm /config/usb_gadget/g1/configs/b.1/f2
     rm /config/usb_gadget/g1/configs/b.1/f3
