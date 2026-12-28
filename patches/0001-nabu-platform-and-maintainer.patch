@@ -100,19 +100,20 @@ index 0e6e510..5530906 100644
      fn a_call_opens_with_the_header_and_the_interface_name() {
          let p = Parcel::call("a.b.IC");
 diff --git a/crates/skyward-block/src/fstab.rs b/crates/skyward-block/src/fstab.rs
-index f75cbad..0b10a55 100644
+index f75cbad..588ef13 100644
 --- a/crates/skyward-block/src/fstab.rs
 +++ b/crates/skyward-block/src/fstab.rs
-@@ -5,7 +5,15 @@ use anyhow::{Context, Result};
+@@ -5,7 +5,16 @@ use anyhow::{Context, Result};
  use std::path::{Path, PathBuf};
  
  /// Where the phone's own partitions keep the table.
 -pub const FILES: [&str; 2] = ["/vendor/etc/fstab.qcom", "/odm/etc/fstab.qcom"];
-+pub const FILES: [&str; 4] = [
++pub const FILES: [&str; 5] = [
 +    "/vendor/etc/fstab.qcom",
 +    "/odm/etc/fstab.qcom",
 +    "/vendor/etc/fstab.android-desktop",
 +    "/odm/etc/fstab.android-desktop",
++    "/first_stage_ramdisk/fstab.android-desktop",
 +];
 +
 +/// The booted system's table remains available after installation detaches vendor.
@@ -120,7 +121,7 @@ index f75cbad..0b10a55 100644
  
  /// One filesystem the phone knows about.
  #[derive(Debug, Clone, PartialEq, Eq)]
-@@ -29,6 +37,12 @@ impl Entry {
+@@ -29,6 +38,12 @@ impl Entry {
      }
  }
  
@@ -133,7 +134,7 @@ index f75cbad..0b10a55 100644
  /// Every filesystem a table names. A phone may name the same mount point
  /// more than once, once per filesystem it might hold.
  pub fn entries(text: &str) -> Vec<Entry> {
-@@ -52,17 +66,47 @@ pub fn entries(text: &str) -> Vec<Entry> {
+@@ -52,17 +67,47 @@ pub fn entries(text: &str) -> Vec<Entry> {
  }
  
  /// Every entry of the phone's own table, read from wherever the table is.
@@ -191,7 +192,7 @@ index f75cbad..0b10a55 100644
  }
  
  /// What the phone's own table says about `mount_point`.
-@@ -118,6 +162,22 @@ pub fn mount(name: &str) -> Result<PathBuf> {
+@@ -118,6 +163,22 @@ pub fn mount(name: &str) -> Result<PathBuf> {
  mod tests {
      use super::*;
  
@@ -214,7 +215,7 @@ index f75cbad..0b10a55 100644
      const TABLE: &str = "\
  # a comment
  /dev/block/bootdevice/by-name/metadata /metadata f2fs noatime,nosuid wait,check,formattable
-@@ -167,3 +227,21 @@ mod tests {
+@@ -167,3 +228,21 @@ mod tests {
          assert_eq!(entries(TABLE).len(), 3);
      }
  }
@@ -5130,7 +5131,7 @@ index 8cd0425..723e6a6 100644
  
  /// The phone as the partitions of the slot's installed system describe it,
 diff --git a/crates/skyward/src/main.rs b/crates/skyward/src/main.rs
-index db5ac89..95cc65c 100644
+index db5ac89..fabb940 100644
 --- a/crates/skyward/src/main.rs
 +++ b/crates/skyward/src/main.rs
 @@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
@@ -5187,7 +5188,20 @@ index db5ac89..95cc65c 100644
          Cmd::Info { config } => info(&config),
          Cmd::Slot => slot(),
          Cmd::Modules { source } => modules(&source),
-@@ -569,7 +602,13 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
+@@ -556,8 +589,10 @@ fn load_modules(cfg: &DeviceConfig, names: &[String]) -> Result<Vec<PathBuf>> {
+ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Found>) -> Result<()> {
+     let nodes = skyward_sys::ueventd::apply()?;
+     skyward_sys::kmsg(&format!("{nodes} device nodes given the owner their phone describes"))?;
+-    let props = skyward_info::installed_props(slot)?;
+-    adopt_installed_version(&props)?;
++    let props = skyward_info::installed_props(slot).unwrap_or_default();
++    if let Err(e) = adopt_installed_version(&props) {
++        skyward_sys::kmsg(&format!("installed version props not adopted (super unavailable?): {e:#}"))?;
++    }
+     // Without logd the phone's own programs still run, and only what they
+     // log is lost, so why it did not start goes to the kernel log.
+     if let Some(logd) = &cfg.logd
+@@ -569,7 +604,13 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
      // The drivers ask for their firmware by name, and the kernel looks only
      // in folders of its own unless told to pass on what it does not find
      // there to ueventd, which looks in the recovery's firmware folders.
@@ -5202,7 +5216,7 @@ index db5ac89..95cc65c 100644
      if let Some(firmware) = &cfg.firmware {
          mount_firmware(&firmware.partition)?;
      }
-@@ -592,16 +631,19 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
+@@ -592,16 +633,19 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
      }
      // What the phone describes is known wherever its partitions could be
      // read at all; what they say of its keys may still not be.
@@ -5226,7 +5240,7 @@ index db5ac89..95cc65c 100644
      if !hardware.is_empty() {
          secure::prepare_hardware_directory(&hardware)?;
          skyward_sys::kmsg("the directory for the phone's hardware services can run")?;
-@@ -616,7 +658,7 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
+@@ -616,7 +660,7 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
      if found.as_deref().is_ok_and(keys::serves_elements) {
          registering.push(skyward_omapi::SERVICE.to_string());
      }
@@ -5235,7 +5249,7 @@ index db5ac89..95cc65c 100644
      // A program may register more than the recovery waits for, as the
      // WLAN's supplicant registers its maker's own service beside
      // Android's, and ends where the directory turns one of them away. So
-@@ -638,7 +680,9 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
+@@ -638,7 +682,9 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
          skyward_sys::kmsg(&format!("for the phone's keys: {}", line.replace("\n  ", ", ")))?;
      }
      keys::start(&steps, &module_folders(cfg)?)?;
@@ -5246,7 +5260,7 @@ index db5ac89..95cc65c 100644
  }
  
  /// How long a file handed over may take to be there once the modules are
-@@ -716,9 +760,12 @@ fn place_libraries(libraries: &skyward_config::Libraries) -> Result<()> {
+@@ -716,9 +762,12 @@ fn place_libraries(libraries: &skyward_config::Libraries) -> Result<()> {
  /// credential service cannot write a note the key service will take, and
  /// the keys the phone guards behind a screen lock stay unusable.
  #[cfg(target_os = "android")]
@@ -5261,7 +5275,7 @@ index db5ac89..95cc65c 100644
      if names.is_empty() {
          return Ok(());
      }
-@@ -902,6 +949,11 @@ fn recovery() -> Result<()> {
+@@ -902,6 +951,11 @@ fn recovery() -> Result<()> {
  fn prepare(cfg: &DeviceConfig, slot: skyward_vab::Slot) -> Result<Vec<skyward_config::Service>> {
      match skyward_vab::mount_partitions(slot) {
          Ok(mounts) => {
@@ -5273,8 +5287,25 @@ index db5ac89..95cc65c 100644
              for d in &mounts.damaged {
                  skyward_sys::kmsg(&format!("super: {d}"))?;
              }
+@@ -919,8 +973,14 @@ fn prepare(cfg: &DeviceConfig, slot: skyward_vab::Slot) -> Result<Vec<skyward_co
+             Ok(programs)
+         }
+         Err(e) => {
+-            skyward_sys::kmsg(&format!("partitions not mounted: {e:#}"))?;
+-            Ok(Vec::new())
++            skyward_sys::kmsg(&format!("partitions not mounted (falling back to standalone vendor_boot): {e:#}"))?;
++            let found = keys::found(slot, None);
++            let steps = found.as_ref().ok().and_then(|found| found.steps.as_deref().ok());
++            let programs = steps.map(keys::programs).unwrap_or_default();
++            if let Err(e) = bring_up(cfg, slot, found) {
++                skyward_sys::kmsg(&format!("standalone bring_up failed: {e:#}"))?;
++            }
++            Ok(programs)
+         }
+     }
+ }
 diff --git a/crates/skyward/src/secure.rs b/crates/skyward/src/secure.rs
-index deefa91..a61452f 100644
+index deefa91..ae1d8e3 100644
 --- a/crates/skyward/src/secure.rs
 +++ b/crates/skyward/src/secure.rs
 @@ -8,9 +8,38 @@ use std::fs;
@@ -5317,7 +5348,39 @@ index deefa91..a61452f 100644
  
  /// The file inside a bundle that holds its filesystem. It is stored whole,
  /// so the bundle can be opened where it lies.
-@@ -141,7 +170,11 @@ pub fn prepare_hardware_directory(wanted: &[String]) -> Result<()> {
+@@ -90,10 +119,16 @@ pub fn prepare_hardware_directory(wanted: &[String]) -> Result<()> {
+     // installed system's programs are loaded by the installed system's
+     // loader rather than by the older one a recovery carries.
+     let loader = Path::new(EARLY_LOADER);
+-    let from = bundle(RUNTIME_BUNDLE)?
++    let from = bundle(RUNTIME_BUNDLE)
++        .ok()
++        .flatten()
+         .map(|at| at.join(BUNDLE_LOADER))
+         .filter(|p| p.is_file())
+-        .with_context(|| format!("the installed system carries no {RUNTIME_BUNDLE}, which holds the loader its own programs ask for"))?;
++        .or_else(|| {
++            let fallback = PathBuf::from("/system/bin/linker64");
++            fallback.is_file().then_some(fallback)
++        })
++        .with_context(|| format!("neither {RUNTIME_BUNDLE} nor /system/bin/linker64 is available"))?;
+     let dir = loader.parent().expect("the loader is in a directory");
+     fs::create_dir_all(dir).with_context(|| format!("make {}", dir.display()))?;
+     // Made under the recovery's own umask the folder is root's alone, and
+@@ -124,7 +159,11 @@ pub fn prepare_hardware_directory(wanted: &[String]) -> Result<()> {
+     // are given the modes the system's own copies have.
+     fs::set_permissions(RECOVERY_LABELS, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+         .with_context(|| format!("open {RECOVERY_LABELS} to every user"))?;
+-    fs::copy(from, &into).with_context(|| format!("copy {} to {}", from.display(), into.display()))?;
++    if from.is_file() {
++        fs::copy(from, &into).with_context(|| format!("copy {} to {}", from.display(), into.display()))?;
++    } else if !into.is_file() {
++        anyhow::bail!("neither {} nor bundled {} exists", from.display(), into.display());
++    }
+     fs::write(RECOVERY_MANIFEST, describe_hardware(wanted)?).with_context(|| format!("write {RECOVERY_MANIFEST}"))?;
+     fs::set_permissions(RECOVERY_MANIFEST, std::os::unix::fs::PermissionsExt::from_mode(0o644))
+         .with_context(|| format!("let every user read {RECOVERY_MANIFEST}"))?;
+@@ -141,7 +180,11 @@ pub fn prepare_hardware_directory(wanted: &[String]) -> Result<()> {
  /// holds the two.
  fn describe_hardware(wanted: &[String]) -> Result<String> {
      let mut out = String::from("<manifest version=\"1.0\" type=\"framework\">\n");
@@ -5329,7 +5392,7 @@ index deefa91..a61452f 100644
          let (package, rest) = name
              .split_once('@')
              .with_context(|| format!("{name} does not read as a hardware service's name"))?;
-@@ -175,7 +208,12 @@ fn bundle(name: &str) -> Result<Option<PathBuf>> {
+@@ -175,7 +218,12 @@ fn bundle(name: &str) -> Result<Option<PathBuf>> {
          return Ok(None);
      };
      let (offset, length) = image(&file)?;

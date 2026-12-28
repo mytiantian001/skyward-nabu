@@ -168,6 +168,8 @@ def main():
     p.add_argument("--ksu", type=Path, default=Path("hyperos4/twrp-work/merged_rd/kernelsu.ko"))
     p.add_argument("--dropbear", type=Path, default=Path("/tmp/vboot-tools/dropbearmulti"))
     p.add_argument("--busybox", type=Path, default=Path("/tmp/vboot-tools/busybox-aarch64"))
+    p.add_argument("--recovery-bin", type=Path, default=Path("hyperos4/skyward-nabu/work/skyward-v061/target/aarch64-linux-android/release/skyward"))
+    p.add_argument("--usb-rc", type=Path, default=Path("hyperos4/skyward-nabu/recovery/root/init.recovery.usb.rc"))
     p.add_argument("--force-recovery", action="store_true", help="Set twrpfastboot=1 on boot.img for one-shot testing")
     args = p.parse_args()
 
@@ -231,6 +233,18 @@ def main():
     # 3. Merge skyward-pack's recovery rootfs into vboot_rd (keeping vendor_boot's first_stage_ramdisk/lib & boot_rd's init)
     skip_top = {"init", "init.real", "init.google", "kernelsu.ko", "gbos", "lib", "first_stage_ramdisk"}
     copy_tree_no_overwrite(packed_rd, vboot_rd, skip_top)
+
+    # Always overlay the latest built skyward recovery binary and ACK 6.18 USB config
+    if args.recovery_bin.is_file():
+        dst_rec = vboot_rd / "system/bin/recovery"
+        shutil.copy2(args.recovery_bin, dst_rec)
+        dst_rec.chmod(0o755)
+        print(f"[recovery] updated {dst_rec.name} ({dst_rec.stat().st_size} B)")
+    if args.usb_rc.is_file():
+        dst_usb = vboot_rd / "init.recovery.usb.rc"
+        shutil.copy2(args.usb_rc, dst_usb)
+        dst_usb.chmod(0o644)
+        print(f"[usb] updated {dst_usb.name}")
 
     # Replace stale vendor_boot_618 qseecom.ko with the CE0 interconnect + PRNG AHB clock voting build
     if args.qseecom_ko.is_file() and (vboot_rd / "lib/modules/qseecom.ko").is_file():

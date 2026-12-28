@@ -25,9 +25,8 @@ on init
     setprop sys.usb.configfs 1
     setprop sys.usb.controller a600000.usb
     setprop sys.usb.config_disable 0
-
-on property:ro.boot.usbcontroller=*
-    setprop sys.usb.controller ${ro.boot.usbcontroller}
+    # Note: SM8150 ABL passes androidboot.usbcontroller=a600000.dwc3 (4.14 name),
+    # whereas ACK 6.18 exposes a600000.usb; do not overwrite sys.usb.controller.
 
 on fs
     mkdir /dev/usb-ffs 0770 shell shell
